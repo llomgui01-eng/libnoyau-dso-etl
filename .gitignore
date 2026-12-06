@@ -1,0 +1,3 @@
+build/
+*.bak
+build_log.txt

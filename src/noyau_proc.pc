@@ -1,0 +1,1378 @@
+/*****************************************************************************/
+/**********															**********/
+/**********		PARTIE spécifique PRO*C pour éviter de trop			**********/
+/**********     fréquentes PRErecompilations inutiles.              **********/
+/**********															**********/
+/**********															**********/
+/*****************************************************************************/
+
+/*//////////////////////////////////////////////////////////////////////////*/
+/* Includer la partie commune définissant les SQL_CURSOR ...,  nécessaire à	*/
+/* la compréhension par le présent HEADER desq typedef ORACLE PRO*C.		*/
+/*//////////////////////////////////////////////////////////////////////////*/
+/*#include "noyau_orac.h"*/
+#define COMMON
+
+/*//////////////////////////////////////////////////////////////////////////*/
+/* Spécifier qu'il s'agit d'EXPORTS dans le cadre de la présente DLL.		*/
+/* Ce seront des EXPORTS lors de la construction des EXE ou des DLL			*/
+/* appelantes.																*/
+/*//////////////////////////////////////////////////////////////////////////*/
+#define TOOLSEXP
+
+#ifndef NOYPROC
+	#include "noyau_proc.h"
+#endif
+
+#ifndef NOYUTI
+	#include "noyau_util.h"
+#endif
+
+
+int				parse_flag = 0;	/* 'Parsing' flag pour routine d'erreur.	*/
+sql_context		GENCTX;			/* Contexte GLOBAL pour PRO*C conventionnel	*/
+
+
+/****************************************************************************/
+/* 20) DSO_InitApp().														*/
+/* Initialisation de l'APPLICATION.											*/
+/* Pour l'instant les parmaêtres OBLIGATOIRES de l'application sont:		*/
+/* ArgV[0]: toujours le nom de l'exécutable.								*/
+/* ArgV[i]: Paramètres suivants avec la syntaxe /p1=val1/p2=val2...			*/
+/* Le Nom de module est OBLIGATOIRE. C'est à partir de ce nom que seront	*/
+/* lancés les sous programmes.												*/
+/* La connexion:															*/
+/* Soit un "", comme user, on utilisera la connexion/défaut (/).			*/
+/* Soit une chaîne de connexion avec user/password							*/
+/* Soit une chaîne de connexion avec user/password/instance					*/
+/*																			*/
+/* Les noms des options définies aujourd'hui et passé à InitApp sont les	*/
+/* suivants:																*/
+/* /user=nom_user (si user ne figure pas connexion par défaut)				*/
+/* /passwd=password	(inutile si user absent)								*/
+/* /base=instance (inutile pour la connexion par défaut)					*/
+/* /module=nom nom du module à lancer, qui doit pour être suivi, figurer	*/
+/*  le référentiel suivi (DSOTRT). exemple: module=COMPTE.					*/
+/* /app=DSO nom de l'application utilisant la librairie (pour l'instant DSO	*/
+/* /heure=hh heure à partir de laquelle on met en attente le progamme en	*/
+/*  combinaison avec l'option /delai=hh qui représetne le délai d'atteente.	*/
+/* /oramod= mode oracle (mode de reprise des blocs).						*/
+/* /trace=niveau trace.														*/
+/* /client=nom fichier														*/
+/* /compte=nom fichier														*/
+/* /pea=nom fichier															*/
+/* /achat=nom fichier														*/
+/* /vente=nom fichier														*/
+/* /entree/sortie/opcoll=nom fichier ...									*/
+/****************************************************************************/
+DLLSO int DSO_InitApp(DSO_xGen *pGen, char *optstr, int argc, char **argv)
+{
+	EXEC SQL BEGIN DECLARE SECTION;
+		/* Pour Init du Contexte GLOBAL (Static) pour PRO*C conventionnel:	*/
+		sql_context             ctx;
+	EXEC SQL END DECLARE SECTION;
+	
+	short	i = 1, n = 0, j;
+	char	*pargi, *pc, *pb;
+	char	*nmopt[50];
+	char	valopt[200], stropt[STBIG];
+	char	**couple;
+	int		launch;
+	int		maxfil;
+
+
+	#ifdef WIN32
+	maxfil = _setmaxstdio( 60 );
+#endif
+
+	/* RàZ structure générale d'INFOS:                              */
+	memset(pGen, 0, sizeof(DSO_xGen));
+	/* On met en tableau les noms des options:								*/
+	strcpy(stropt, optstr);
+	pc      =       stropt;
+	while (*pc){
+		if (*pc == '/'){
+			*pc	=	'\0';
+			nmopt[n++] = ++pc;
+		}else{
+			pc++;
+		}
+	}
+	/* création de la liste des couples (nom paramètre, valeur)				*/
+	if (!(pGen->lsparm = NewListF(SmplFillO, StdDellO, StrFindO ))) return KO;
+	/* Analyse de argv, pour remplir la liste:								*/
+	
+	while (i < argc){
+		pargi	=	argv[i];
+		/* Traiter l'argument n° i:											*/
+		/* on recherche les noms d'options dans argv[i]						*/
+		for (j = 0; j < n; j++){
+			pc	=	strstr(pargi, nmopt[j]);
+			/* On vérifie que l'on a un / avant le nom /option				*/
+			/* car si le mot xxoptionxx figure avant dans la chaine			*/
+			/* on ne se positionne pas au bon endroit.						*/
+			/* En + contrairement à NT, VAX met tout argv en				*/
+			/* minuscules, ce qui fait qu'il confond /module=CLIENT			*/
+			/* et /client=fichier.											*/
+			while (pc && (*(pc-1) != '/')){
+				/* On est pas au bon endroit réessayer						*/
+				pc++;
+				pc  =       strstr(pc, nmopt[j]);
+			}
+
+			if (pc){
+				/* On a trouvé nom= dans argv[i]							*/
+				pc = strchr(pc, '=');
+				if (!pc){
+					return KO;
+				}
+				pc++;	/* sauter le '='									*/
+				/* Rechercher le '/' suivant (ou fin chaîne):				*/
+				pb = strchr(pc, '/');
+				if (!pb){
+					pb = strchr(pc, '\0');
+				}
+				/* récupérer la valeur:										*/
+				strncpy(valopt, pc, pb - pc);
+				valopt[pb - pc] = '\0';
+				All_Trim(valopt);
+				/* créer le couple et l'insérer dans la liste:				*/
+				couple = (char **)calloc(2, sizeof(char *));
+				couple[0] = (char *)malloc(strlen(nmopt[j])+1);
+				strcpy(couple[0], nmopt[j]);
+				couple[1] = (char *)malloc(strlen(valopt)+1);
+				strcpy(couple[1], valopt);
+				/* Ajout du maillon:										*/
+				AppendCelS((void *)couple, pGen->lsparm);
+				if ((*pb == '\0') && (j==n-1)) break;
+			}
+		}
+		i++;
+	}
+	/* Les paramètres USER, APP, et MODULE sont obligatoire:				*/
+	/* Aussi, si on ne les a pas passé sur la ligne de commande on utilise  */
+	/* les valeurs par defaut:												*/
+	/* Ajout du nom de l'exécutable:										*/
+	AddParm(pGen, "executable", argv[0]);
+	if (!GetParm(pGen, "user")){
+		/* Créer un couple (module, MODULEDEF)								*/
+		AddParm(pGen, "user", DEFUSE);
+	}
+	strcpy(pGen->MainUname, GetParm(pGen, "user"));
+	if (GetParm(pGen, "passwd")){
+		strcpy(pGen->MainPassw, GetParm(pGen, "passwd"));
+	}
+	if (GetParm(pGen, "base")){
+		strcpy(pGen->MainInsta, GetParm(pGen, "base"));
+	}
+	if (!GetParm(pGen, "app")){
+		/* Créer un couple (app, APPDEF)									*/
+		AddParm(pGen, "app", APPDEF);
+	}
+	if (!GetParm(pGen, "module")){
+		DSO_Usage(argv, stropt);
+		return KO;
+	}
+	strcpy(pGen->NomModule, GetParm(pGen, "module"));
+	pGen->codret    =       OK;
+
+	EXEC SQL WHENEVER SQLERROR DO sqlerror(pGen, "Erreur d'initialisation", NULL);
+
+	if (pGen->codret != OK) return KO;
+	EXEC SQL ENABLE THREADS;
+
+	/* Allocation du contexte général:										*/
+	EXEC SQL CONTEXT ALLOCATE :ctx;
+
+	GENCTX = ctx;
+
+	/* Initialisation des diverses INFOS de structure générale de contrôle	*/
+	/* des infos Applicatives:												*/
+	strcpy(pGen->appn, GetParm(pGen, "app"));
+
+	if (!GetParm(pGen, "log")){
+		sprintf(pGen->flog, "%s%s.log", LOGDIR, pGen->NomModule);
+	}else{
+		strcpy(pGen->flog, GetParm(pGen, "log"));
+	}
+	if (!GetParm(pGen, "bad")){
+		sprintf(pGen->fbad, "%s%s.bad", LOGDIR, pGen->NomModule);
+	}else{
+		strcpy(pGen->fbad, GetParm(pGen, "bad"));
+	}
+	if (!GetParm(pGen, "err")){
+		sprintf(pGen->ferr, "%s%s.err", LOGDIR, pGen->NomModule);
+	}else{
+		strcpy(pGen->ferr, GetParm(pGen, "err"));
+	}
+	pGen->nbcnx             =       0;
+
+	if (GetParm(pGen, "trace")){
+		pGen->traceon = atoi(GetParm(pGen, "trace"));
+	}
+	
+	/* Ouverture des fichiers de rapports d'actvité:						*/
+	if (!(pGen->log =       (FILE *)fopen(pGen->flog, "w"))) return KO;
+	if (!(pGen->bad =       (FILE *)fopen(pGen->fbad, "w"))){
+		fprintf(pGen->log, "Impossible d'ouvrir le fichier:%s!\n", pGen->fbad);
+		fclose(pGen->log);
+		return KO;
+	}
+	if (!(pGen->err =       (FILE *)fopen(pGen->ferr, "w"))){
+		fprintf(pGen->log, "Impossible d'ouvrir le fichier:%s!\n", pGen->ferr);
+		fclose(pGen->log);
+		fclose(pGen->bad);
+		return KO;
+	}
+	/* Informations générales sur la date de derière compil, la taille              */
+	/* de l'ARRAY, la date et heure système...										*/
+	fprintf(pGen->log, "-------------------------------------------------------------------------------\n");
+	fprintf(pGen->log, "APPLICATION:%s\n\tdernière compilation:%s\n", pGen->appn, __DATE__);
+	fprintf(pGen->log, "PROGRAMME: %s\n", argv[0]);
+	fprintf(pGen->log, "MODULE:%s\n", pGen->NomModule);
+	fprintf(pGen->log, "Taille de l'ARRAY:%d\n", MAXARRAY);
+	fprintf(pGen->log, "Niveau de Traces:%d\n", pGen->traceon);
+	/* ---------------------------------------------------------------------------- */
+	/* Lister les couples paramètres/valeur d'appel en début de LOG:				*/
+	ListParms(pGen);
+
+	fprintf(pGen->log, "Debut:%s\n", SysGetDateTime());
+	fprintf(pGen->log, "-------------------------------------------------------------------------------\n");
+
+	/* Contrôle de l'heure de lancement du programme:								*/
+	if (GetParm(pGen, "heure")){
+		/* Le format de l'Heure paramètre doit être:								*/
+		/* "15H 16mn 58sec", ou encore "01H 02mn 02sec"								*/
+		fprintf(pGen->log, "Heure limite de lancement=%s\n", GetParm(pGen, "heure"));
+		/* Appeller la fonction qui compare l'heure paramètre à l'heure				*/
+		/* courrante. Si l'heure courrante est inférieure à l'heure MAXI,on			*/
+		/* lance la programme.														*/
+		launch = CompareDate(SysGetTime("%0.2dH%0.2dmn%0.2dsec"),GetParm(pGen, "heure"));
+		if (launch == WAITIN){
+			fprintf(stdout, "Heure maxi dépassée:Attente...\n");
+			if (GetParm(pGen,"delai")){
+				DSO_Message(
+					pGen, 2,
+					"Heure système:%s\n",
+					SysGetTime("%0.2dH%0.2dmn%0.2dsec")
+				);
+				DSO_Message(
+					pGen, 2,
+					"Heure limite:%s\n",
+					GetParm(pGen, "heure")
+				);
+				DSO_Message(pGen, 2,
+					"Attente de=%s (en heures) demandée...\n",
+					GetParm(pGen, "delai")
+				);
+				/* le délai d'attente est en heures:						*/
+				Waiting(GetParm(pGen, "delai"));
+			}else{
+				/* le délai d'attente est en heures:						*/
+				fprintf(stdout, "Pas de /delai= (delai par défaut sera de 12.5 heures).\n");
+				Waiting("12.5");
+				fprintf(pGen->log, "Pas de délai\n");
+			}
+		}else{
+			fprintf(pGen->log, "Le traitement démarre tout de suite\n");
+		}
+	}
+	/* Initialisation de la liste des TASKs, pour suivi temps d'exécution	*/
+	/* qui permettrons d'effectuer des STATISTIQUES "stockées" des temps de	*/
+	/* traitement par "MODULE".												*/
+	if (!(pGen->LsTasks     =
+		NewListF(SmplFillO, TaskDellO, TaskFindO ))) return KO;
+	/* Chargement de LISTE des tables appartenant à l'utilisateur principal */
+	if (UTI_LoadDSOTRT(pGen) != OK){
+		return KO;
+	}
+	/* Récupérer la date de début de MOIS des données, donc le début du		*/
+	/* mois précédent:														*/
+	if (DSO_GetDateTrt(pGen) == KO) return KO;
+	/* La tâche de niveau supérieur n'est plus créée ICI mais dans le		*/
+	/* programme principal:													*/
+	EXEC SQL WHENEVER SQLERROR CONTINUE;
+	return OK;
+}
+/********************************************************************************/
+/* 61) AllocateCursor().														*/
+/* Ouverture du Curseur à proprement parler et préparation des données de		*/
+/* lecture ORACLE.																*/
+/********************************************************************************/
+int AllocateCursor(SCur *Cur)
+{
+	DSO_xGen	*pGen	=	Cur->refgen;
+	
+	EXEC SQL BEGIN DECLARE SECTION;
+		SQL_CURSOR	*csr;
+		char		dyn_statement[STBIG];
+	EXEC SQL END DECLARE SECTION;
+	EXEC SQL CONTEXT USE :Cur->ctx;
+    /* Preparer le statement et déclarer le curseur:						*/
+	EXEC SQL WHENEVER SQLERROR DO sqlerror(pGen, "Erreur Allocate Cursor", Cur->ctx);
+	
+	parse_flag = 1;
+	strcpy(dyn_statement, Cur->DynStmt);
+	/* Préparation du statement:											*/
+	EXEC SQL PREPARE S FROM :dyn_statement;
+
+	/* Recupérer des infos à propos de la requête:							*/
+	InfosRequ(Cur);
+	parse_flag = 0;
+	csr	=	&Cur->cur;
+	/* Déclaration du curseur pour ce statement:							*/
+	EXEC SQL DECLARE C CURSOR FOR S;
+
+	/* Configuration des Binds Variables:									*/
+	if (set_bind_variables(Cur) != OK){
+		pGen->codret	=	KO;
+		return KO;
+	}
+	/* Allouer le curseur:													*/
+	EXEC SQL ALLOCATE :csr;
+
+	if (pGen->codret == KO) return KO;
+	EXEC SQL WHENEVER SQLERROR CONTINUE;
+	return OK;
+}
+/****************************************************************************/
+/* 62) CloseCursor().														*/
+/* Fermeture du Curseur.													*/
+/****************************************************************************/
+DLLSO	int CloseCursor(SCur *Cur, short should_release, short should_commit)
+{
+	DSO_xGen	*pGen;
+	pGen = Cur->refgen;
+
+	EXEC SQL WHENEVER SQLERROR DO sqlerror(pGen, "CloseCursor", Cur->ctx);
+	EXEC SQL CONTEXT USE :Cur->ctx;
+	EXEC SQL CLOSE C;
+
+	/* Commit correspondant à la connexion du curseur:						*/
+	/* Pas de RELEASE pour pouvoir réutiliser le curseur d'écriture			*/
+	if (should_release){
+		/* On met de trace que lorsque RELEASE, sinon à chaque commit des	*/
+		/* inserts ou updates, on se retrouverait avec une trace par BLOC.	*/
+		DSO_Trace(
+			Cur->refgen, 4,
+			"Commit Work Release et Fermeture du curseur:%s...\n",
+			Cur->DynStmt
+		);
+		/* Commit et relâche du curseur qui devient invalide:				*/
+		EXEC SQL COMMIT WORK RELEASE;
+	}else{
+		/* Commit "simple", le curseur continue d'être utilisable:			*/
+		if (should_commit){
+			EXEC SQL COMMIT WORK;
+		}
+	}
+	return OK;
+}
+/****************************************************************************/
+/* 63) NewCursor().															*/
+/* Création d'un curseur, d'une connexion associées, et description des		*/
+/* SelectDP+BindDP pour requêtes dynamiques génériques (au sens le plus		*/
+/* large du terme).															*/
+/****************************************************************************/
+DLLSO	SCur *NewCursor(
+			UTI_LECT *pLect,
+			char *user, char *pass, char *base,
+			char *DynStmt)
+{
+	EXEC SQL BEGIN DECLARE SECTION;
+		sql_context	ctx;
+	EXEC SQL END DECLARE SECTION;
+
+	short		c;
+	SCur		*pCur;
+	DSO_xGen	*pGen;
+	
+	pGen	=	pLect->pGen;
+	DSO_Trace(
+		pGen,
+		3,
+		"Création/ouverture Curseur...\n"
+	);
+	/* Allocation du curseur:												*/
+	pCur	=	(SCur *)calloc(1, sizeof(SCur));
+	if (!pCur){
+		DSO_Erreur(
+			pGen,
+			"File:%s Line:%d Erreur d'allocation du curseur\n",
+			__FILE__,
+			__LINE__
+		);
+		return NULL;
+	}
+	/* Recherche de l'emplacement libre pour mettre le pointeur de			*/
+	/* curseur/connexion/contexte:											*/
+	/* Le premier emplacement libre (NULL) dans le tableau pGen->Curs sera  */
+	/* utilisé.																*/
+	for (c = 0; c < MAXCON; c++){
+		if (pGen->Curs[c] == NULL) break;
+	}
+	/* On dit a la structure de lecture que sa position dans la liste des	*/
+	/* connection est c.													*/
+	pLect->cnx	=	c;
+	if (c == MAXCON){
+		DSO_Erreur(
+			pGen,
+			"File:%s Line:%d Erreur: maximum:%d cuseurs dépassé!\n",
+			__FILE__,
+			__LINE__,
+			MAXCON
+		);
+		free(pCur);
+		return NULL;
+	}
+	/* Chaîne de connexion:													*/
+	strcpy(pCur->username, user);
+	strcpy(pCur->password, pass);
+	strcpy(pCur->instance, base);
+	/* Allocation du curseur:												*/
+	EXEC SQL WHENEVER SQLERROR DO sqlerror(pGen, "Erreur NewCursor", pCur->ctx);
+	EXEC SQL CONTEXT ALLOCATE :ctx;
+
+	pCur->ctx = ctx;
+	if (pGen->codret == KO) return NULL;
+	pCur->refgen	=	pGen;
+	/* Connection:															*/
+    if (oracle_connect(pCur) != OK) return NULL;
+	/* Cripter la chaîne de connection: "*****"								*/
+	Encrypt(pCur->password);
+	/* Allocation des descripteurs de Select et de Binds:					*/
+    if (alloc_descriptors(
+			pCur,
+			MAX_ITEMS,
+			MAX_VNAME_LEN,
+			MAX_INAME_LEN) != OK){
+		/* Ecrire une Erreur et retourner NULL								*/
+		DSO_Erreur(
+			pGen,
+			"File:%s Line:%d AllocDescriptor\n",
+			__FILE__,
+			__LINE__
+		);
+		return NULL;
+	}
+	pCur->DynStmt = (char *)calloc(STBIG, sizeof(char));
+	strcpy(pCur->DynStmt, DynStmt);
+	pCur->reflec    =       pLect;
+	/* Allocation effective du curseur:										*/
+	if (AllocateCursor(pCur) != OK){
+		free(pCur);
+		pCur->reflec	=	NULL;
+		return NULL;
+	}
+	/* Ajouter le curseur à la liste des curseurs utilisés par l'appli:		*/
+	pGen->Curs[c]	=	pCur;
+	EXEC SQL WHENEVER SQLERROR CONTINUE;
+	return pCur;
+}
+/****************************************************************************/
+/* 64) OpenCursor().														*/
+/* Ouverture du Curseur à proprement parler et préparation des données de	*/
+/* lecture ORACLE.															*/
+/****************************************************************************/
+DLLSO	int OpenCursor(SCur *Cur)
+{
+	UTI_LECT	*pl		=	Cur->reflec;
+	DSO_xGen	*pGen	=	NULL;
+	
+	EXEC SQL BEGIN DECLARE SECTION;
+		int	n;
+		SQL_CURSOR	*csr;
+	EXEC SQL END DECLARE SECTION;
+
+	SQLDA *bind_dp;
+	EXEC SQL CONTEXT USE :Cur->ctx;
+
+	n		=	Cur->reflec->Maxbuf;
+	csr		=	&Cur->cur;
+	bind_dp	=	Cur->bind_dp;
+	if (pl){
+		pGen = pl->pGen;
+	}
+	EXEC SQL WHENEVER SQLERROR DO sqlerror(pGen, "Erreur OpenCursor", Cur->ctx);
+	/* Ouverture du curseur acompagné du descripteur de binds:				*/
+	EXEC SQL for :n OPEN C USING DESCRIPTOR bind_dp;
+
+	if (pGen->codret == KO) return KO;
+	/* On prépare une seule fois la récupération des champs selectionnés.	*/
+	/* A ne pas confondre avec les "Binds Variables", puisqu'il s'agit des	*/
+	/* "Describe" du SELECT.												*/
+	if (prepare_select_list(Cur) == KO) return KO;
+	DSO_Trace(pGen, 4,"Ouverture curseur...ok\n");
+	DSO_Trace(pGen, 5,"Requête:%s\n", Cur->DynStmt);
+	EXEC SQL WHENEVER SQLERROR CONTINUE;
+	return OK;
+}
+/****************************************************************************/
+/* 65) oracle_connect().													*/
+/* Effectue la connection décrite dans la structure du curseur.				*/
+/****************************************************************************/
+DLLSO	int oracle_connect(SCur *Cur)
+{
+	EXEC SQL BEGIN DECLARE SECTION;
+		char	*username;
+		char	*password;
+		char	*instance;
+		char	id='/';
+	EXEC SQL END DECLARE SECTION;
+	/* Avant tout récupération du contexte adéquat:							*/
+	EXEC SQL CONTEXT USE :Cur->ctx;
+	/* Récupération et composition de la "connect string":					*/
+	username	=	Cur->username;
+	password	=	Cur->password;
+	instance	=	Cur->instance;
+	EXEC SQL WHENEVER SQLERROR GOTO connect_error;
+	/* Différent cas de figure pour la connnexion:							*/
+	if (strlen(instance)){
+		/* Une instance est mentionnée: le modele complet de connexion,		*/
+		/* "user, password, instance", est utilisé.							*/
+		EXEC SQL CONNECT :username IDENTIFIED BY :password USING :instance;
+	}else if (strlen(username)){
+		/* Pas d'instance, mais un username: le modèle "username, password"	*/
+		/* est utilisé.														*/
+		EXEC SQL CONNECT :username IDENTIFIED BY :password;
+	}else{
+		/* Pas d'instance, mais pas de username non plus: le modèle par		*/
+		/* défaut est utilisé à savoir "connect /", avec "id=/" chaîne de	*/
+		/* connection par défaut:											*/
+		EXEC SQL CONNECT :id;
+	}
+	DSO_Trace(
+		Cur->refgen, 3,
+		"Connected to ORACLE as user %s, instance %s.\n",
+		username, instance
+	);
+    return OK;
+  /* ======= Label Erreur de connexion ======= */
+  connect_error:
+	sqlerror(Cur->refgen, "Connect error!!!!!\n", Cur->ctx);
+	DSO_Erreur(
+		Cur->refgen,
+		"Cannot connect to ORACLE as user %s on instance %s!\n",
+		username,
+		instance
+	);
+	Cur->refgen->codret = KO;
+	return KO;
+}
+/****************************************************************************/
+/* 66) OConnect().															*/
+/* Connection pour utilisation d'un CONTEXTE GLOBAL pour PRO*C traditionnel.*/
+/* La procédure de connexion est habituelle, mais elle utilise le contexte	*/
+/* GLOBAL statique de portée "Librairie" GENCTX, destiné à la programmation	*/
+/* PRO*C "ordinaire".														*/
+/****************************************************************************/
+DLLSO	int OConnect(char *user, char *pass, char*inst)
+{
+	EXEC SQL BEGIN DECLARE SECTION;
+		char	*username;
+		char	*password;
+		char	*instance;
+		char	id='/';
+	EXEC SQL END DECLARE SECTION;
+	/* Contexte global static */
+	EXEC SQL CONTEXT USE :GENCTX;
+
+	/* Composition de la "connect string":									*/
+	username	=	user;
+	password	=	pass;
+	instance	=	inst;
+	EXEC SQL WHENEVER SQLERROR GOTO connect_error;
+	/* Différent cas de figure pour la connnexion:							*/
+	if (strlen(instance)){
+		/* Une instance est mentionnée:										*/
+		EXEC SQL CONNECT :username IDENTIFIED BY :password USING :instance;
+	}else if (strlen(username)){
+		EXEC SQL CONNECT :username IDENTIFIED BY :password;
+	}else{
+		EXEC SQL CONNECT :id;
+	}
+    return OK;
+  /* ======= Label Erreur de connexion ======= */
+  connect_error:
+	return KO;
+}
+/****************************************************************************/
+/* 67) alloc_descriptors().													*/
+/*  ALLOUE les zonnes de bind et de select pour le curseur passé en			*/
+/*  paramètres.																*/
+/****************************************************************************/
+int alloc_descriptors(SCur *Cur, int size, int max_vname_len, int max_iname_len)
+{
+	int i;
+	/* Allocation des sqlda elles-mêmes:									*/
+    if ((Cur->bind_dp =
+			sqlaldt(
+				&Cur->ctx,
+				size,
+				max_vname_len,
+				max_iname_len)) == (SQLDA *) 0
+		){
+		/* Erreur de création de la bind_dp (fatal).	*/
+		return KO;
+	}
+    if ((Cur->select_dp =
+			sqlaldt(
+				&Cur->ctx,
+				size,
+				max_vname_len,
+				max_iname_len)) == (SQLDA *) 0
+		){
+		/* Erreur création de la select_dp (fatal).		*/
+		return KO;
+	}
+	Cur->select_dp->N = MAX_ITEMS;
+	/* Allocation des pointeurs de données V[i] et d'indicateurs I[i]		*/
+	/* pour le maximum de nombre de variables du select et/ou de binds		*/
+	/* Ce maximum est un nombre arbitraire et supposé suffisant (40 dans	*/
+	/* cette librairie). Initialement les pointeurs allouent le minimum		*/
+	/* d'espace nécessaire.													*/
+	for (i = 0; i < MAX_ITEMS; i++) {
+		Cur->bind_dp->I[i]		=	(short *) malloc(sizeof (short));
+		Cur->bind_dp->V[i]		=	(char  *) malloc(1);
+		Cur->select_dp->I[i]	=	(short *) malloc(sizeof(short));
+		Cur->select_dp->V[i]	=	(char  *) malloc(1);
+    }
+	return 0;
+}
+/****************************************************************************/
+/* 69) set_bind_variables().												*/
+/* Définir les binds variables associées au curseur passé en paramêtre:		*/
+/* Il s'agit de Binds Variables "IN" uniquement.							*/
+/* Par 'IN' il faut entendre, des valeurs renseignées pour un INSERT, un	*/
+/* UPDATE, ou bien un SELECT (dans la partie INTO :var), c'est à dire en	*/
+/* entrée pour qu'ORACLE récupère et non OUT (variables à récupérer depuis	*/
+/* ORACLE). Cette fonction pour l'instant est appelée, mais aucune			*/
+/* BindVariable en entrée n'est passé. Ultérieurement, cette fonction		*/
+/* servira à récupérer automatiquement, les données à écrire qui seront		*/
+/* stockées dans des structures semblables aux select_dp de lecture (mais	*/
+/* ce sera en écriture)														*/
+/****************************************************************************/
+int set_bind_variables(SCur *Cur)
+{
+	int			i;
+	SQLDA		*bind_dp;
+	UTI_LECT	*reflec	=	Cur->reflec;
+	DSO_xGen	*pGen	=	Cur->refgen;
+	int		LngLname, LngBname;
+	char		LectName[50], *pc, *bn;
+
+	/* Selection du contexte adéquat: */
+	EXEC SQL CONTEXT USE :Cur->ctx;
+	/* Décrire les "bind variables" (càd les input host variables)			*/
+	EXEC SQL WHENEVER SQLERROR DO sqlerror(pGen, "Error Set_Bind_Var", Cur->ctx);
+	Cur->bind_dp->N	=	MAX_ITEMS;
+	bind_dp			=	Cur->bind_dp;
+	/* Pour cela, appel à la fonction describe:								*/
+	EXEC SQL DESCRIBE BIND VARIABLES FOR S INTO bind_dp;
+	if (pGen->codret == KO) return KO;
+	/* Si F est négatif, cela signifie qu'il y a + de binds variables dans	*/
+	/* la requête, que le maximum initialement alloué par SQLSQLDAAlloc().	*/
+	if (Cur->bind_dp->F < 0){
+		DSO_Erreur(
+			pGen,
+			"Erreur file:%s line:%d Trop de bind variables (%d), maximum: %d\n",
+			__FILE__,
+			__LINE__,
+			-Cur->bind_dp->F,
+			MAX_ITEMS
+		);
+		return KO;
+	}
+    /* Mettre a jour le nombre réél d'éléments bind trouvés:				*/
+    Cur->bind_dp->N = Cur->bind_dp->F;
+
+	/* Rappel: description des champs de la sqlda pour les bind_dp:
+                * ---------------------------------------------------
+                * C[i] longueur du nom de la bind variable
+                * S[i] nom de la bind variable
+                * L[i] longeur de la valeur de la Bind variable entrée
+                * V[i] Addresse de la valeur Bind entrée
+                * T[i] Type de Bind variable en entrée
+                * I[i] Indicateur de NULL (vrai si il vaut -1)
+                * ---------------------------------------------------		*/
+	/* Allocation du tableau de variables de sortie (Binds) sous le format  */
+	/* UTI_TYPO que nous avons adopté (le pendant de UTI_TYPI dans le sens  */
+	/* des écritures (O=OUT).												*/
+	/* $$$ à faire: penser à désallouer ce pointeur en sortie de programme!!*/
+	reflec->NfmtO	=	(short)Cur->bind_dp->F;
+	if (reflec->NfmtO){
+		reflec->FmtO	=	(UTI_TYPO *)calloc(reflec->NfmtO, sizeof(UTI_TYPO));
+	}else{
+	/* A supprimer car calloc structure de lecture à déjà initiaalisé à NULL*/
+	/* FmtO.																*/
+		reflec->FmtO	=	NULL;
+	}
+	/* Pour chaque Bind identifiée:											*/
+	for (i = 0; i < Cur->bind_dp->F; i++){
+		/* Recupération du nom de la bind variable:							*/
+		/* Recherche du caractère spécial #, séparateur de structure de		*/
+		/* lecture, et de champ correspondant à la bind variable:			*/
+		bn	=	Cur->bind_dp->S[i];		/* Adresse début nom composé BindVar*/
+		pc	=	strchr(bn, '#');
+		if (pc){
+			/* Il existe un préfixe de Lecture:								*/
+			LngLname	=	pc - bn;
+			strncpy(LectName, bn, LngLname);
+			LectName[LngLname] = '\0';		/* Nom de structure de Lecture  */
+			/* Extraction du reste de la bind var:							*/
+			LngBname	=	(int)Cur->bind_dp->C[i] - LngLname - 1;
+			pc++;									/* On pointe après #    */
+		}else{
+			pc			=	bn;
+			LngBname	=	(int)Cur->bind_dp->C[i];
+			strcpy(LectName, "");
+		}
+		/* Allouer place pour le nom du champs de Bind Variable:			*/
+		reflec->FmtO[i].Name	=	(char *)calloc(LngBname + 1, 1);
+		strncpy(reflec->FmtO[i].Name, pc, LngBname);
+		/* Retrouver le pointeur de buffer select_dp correspondant à ce nom	*/
+		/* de bind dans la/les structure sources, ainsi, on peut initialiser*/
+		/* les infos de bind_dp, indépendantes de la boucle d'écriture, càd	*/
+		/* - La taille de chaque variable qui est fixe pour toutes les		*/
+		/*   lignes: bind_dp->L[i].											*/
+		/* - Le type de données qui est aussi le même qq soit la ligne		*/
+		/*   bind_dp->T[i].													*/
+		/* - Les données bind_dp->S[i], bind_dp->C[i], sont déjà OK.		*/
+		/* Remarque: on recherchera dans chaque source liée à une opération	*/
+		/* d'écriture (Curseur d'écriture), les nom de variables lues qui	*/
+		/* correspondent aux noms des binds variables extraites de requête	*/
+		/* d'écriture (donc INSERT ou UPDATE).								*/
+		/* Par la suite, et comme il est possible que plusieurs des sources	*/
+		/* de lecture mises en jeu possèdent un même nom de colonne, mais	*/
+		/* avec des valeurs différentes (par exemple on fait une SYNCHRO	*/
+		/* entre 2 sources et on met les champs de la source de gauche avec	*/
+		/* les mêmes champs de la source de droite lorsqu'il y a synchro:	*/
+		/* Les 2 sources de lecture ont bien des colonnes en commun, MAIS	*/
+		/* ce sont les colonnes de la seconde source qui serviront à faire	*/
+		/* l'UPDATE et non celle de la 1ère source. On mettra donc			*/
+		/* ultérieurement en place, un mécanisme, permettant de préfixer	*/
+		/* le nom de la bind variable dans la requête d'UPDATE/INSERT, afin	*/
+		/* que l'outil sache faire la correspondance. Cela implquera, que	*/
+		/* l'on nomme les sources de lecture (à moins que l'on utilse leur	*/
+		/* n°). Ainsi les binds variables dans la requête dynamique			*/
+		/* d'écriture seront référencées du style:							*/
+		/* UPDATE...set col1=:l1->col1, col2=:l2->col2... ou encore par n°	*/
+		/* UPDATE...set col1= :1->col1, col2= :2->col2...					*/
+		/* l'accès par le symbole "->" est plus "joli", mais moins pratique	*/
+		/* que # car multi-caractère. On se servira donc de :L1#col1 pour	*/
+		/* désigner la colonne "col1" de la source "L1".					*/
+		if (ConfigBindVar(pGen, &reflec->FmtO[i], LectName) == KO) return KO;
+		Cur->bind_dp->L[i]	=	reflec->FmtO[i].Lng;
+		/* Type de variable source à copier dans bnd desti:					*/
+		Cur->bind_dp->T[i]	=	reflec->FmtO[i].Type;
+		/* Reallocation du buffer d'écriture pour tenir compte de l'ARRAY	*/
+		/* buffer dans le sens écriture:									*/
+		/* Pointeurs des contenus à écrire:									*/
+		Cur->bind_dp->V[i] = (char  *)
+			realloc(
+				Cur->bind_dp->V[i],
+				reflec->Maxbuf * reflec->FmtO[i].Lng
+			);
+		/* Reallocation du buffer de NOT NULL:								*/
+		Cur->bind_dp->I[i] = (short *)
+			realloc(
+				Cur->bind_dp->I[i],
+				reflec->Maxbuf * sizeof(short)
+			);
+	}
+	EXEC SQL WHENEVER SQLERROR CONTINUE;
+	return OK;
+}
+/****************************************************************************/
+/* 71) prepare_select_list().												*/
+/* Récupération de la desccription de la liste des colonnes selectionnées.	*/
+/* Cette liste correspond au descriptif du SELECT.							*/
+/* On modifie au besoin la longueur, et on compare aux types et longueur	*/
+/* déclarées dans la definiton de la structure de lecture, si une telle		*/
+/* strucure a été défini au départ. Si aucune structure n'avait été définie	*/
+/* à la création de l'objet de lecture, on crée cette définition en			*/
+/* analysant le SELECT.														*/
+/****************************************************************************/
+int prepare_select_list(SCur *Cur)
+{
+	int i, j, null_ok, precision=0, scale=0, stln, nuldesc = 0, nfound;
+	short		*type;
+	int			*lng;
+	SQLDA		*select_dp;
+	char		nomcoli[250];
+	UTI_LECT	*pL		=	Cur->reflec;
+	DSO_xGen	*pGen	=	Cur->refgen;
+	
+	EXEC SQL WHENEVER SQLERROR DO sqlerror(pGen, "Erreur prepare_select_list", Cur->ctx);
+
+	Cur->select_dp->N	=	MAX_ITEMS;
+	select_dp			=	Cur->select_dp;
+	/* Sélection du contexte adéquat:										*/
+	EXEC SQL CONTEXT USE :Cur->ctx;
+	/* Describe de la zone SELECT:											*/
+	EXEC SQL DESCRIBE SELECT LIST FOR S INTO select_dp;
+
+	if (pGen->codret == KO) return KO;
+    /* Si F<0 => trop de colonnes retournées pour tenir dans espace alloué	*/
+	if ( (nfound = Cur->select_dp->F) < 0){
+		DSO_Erreur(
+			Cur->refgen,
+			"File:%s line:%d trop d'items retournés(%d), maximum(%d)\n",
+			__FILE__,
+			__LINE__,
+			-nfound,
+			MAX_ITEMS
+		);
+		return KO;
+	}
+    /* Nombre de champs=nombre de champs réellement retournés par requête	*/
+	Cur->select_dp->N = nfound;
+	/* Le nombre d'éléments retourné par le select_descriptor n'est pas le  */
+	/* même que celui annoncé:												*/
+	if (nfound != pL->NfmtI){
+		if (pL->FmtI){
+			/* Si on a fourni une information sur la liste des noms de		*/
+			/* colonnes, le formats, callbacks.. c'est une erreur !			*/
+			DSO_Erreur (
+				(DSO_xGen *)pGen,
+                "File %s line %d Nb de Col annonce=%d, Trouve=:%d.\n",
+				__FILE__,
+				__LINE__,
+				pL->NfmtI,
+				nfound
+			);
+			return KO;
+		}else{
+			/* Si on a laissé libre ORACLE pour interpréter les données à   */
+			/* récupérer, ce n'est pas une erreur:							*/
+			/* On a pas defini de structure en entree=>on l'initialise		*/
+			/* a partir du select descriptor:								*/
+			/* On alloue, puisque on a pas decrit la structure:				*/
+			/* D'abord, on alloue le tableau de structures de description   */
+			/* des champs récupérés:										*/
+			pL->FmtI = (UTI_TYPI *)calloc(Cur->select_dp->F, sizeof(UTI_TYPI));
+			pL->NfmtI= (short)nfound;
+			pL->Nchp = (short)nfound;
+			/* Allocation du tableau de pointeurs sur les pseudo-structures:*/
+			pL->Data = (void ***)calloc(pL->Maxbuf, sizeof(void **));
+			/* Puis, pour chaque pseudo structure du buffer, on alloue		*/
+			/* les pointeurs NULL pour chaque champ:						*/
+			for (i = 0; i < pL->Maxbuf; i++){
+				pL->Data[i] = (void **)calloc(pL->Nchp, sizeof(void *));
+				/* Mise à NULL des pointeur qui seront initialisés + tard	*/
+				for (j = 0; j < pL->Nchp; j++){
+					pL->Data[i][j] = NULL;
+				}
+			}
+			nuldesc = 1;	/* la descrption provien du select_dp           */
+		}
+	}
+	/* Boucle sur les champs de la partie SELECT de la requete:				*/
+	for (i = 0; i < nfound; i++){
+		type = &(Cur->select_dp->T[i]);
+		lng  = &(Cur->select_dp->L[i]);
+		sqlnul(type, type, &null_ok);
+		/* Comparaison du nom de colonne récupéré par le curseur et celui	*/
+		/* déclaré dans la description des structures:						*/
+		stln = Cur->select_dp->S[i+1] - Cur->select_dp->S[i];
+		strncpy(nomcoli, Cur->select_dp->S[i], stln);
+		nomcoli[stln]='\0';
+		/* Metttre un AllTrim de la chaîne:									*/
+		All_Trim(nomcoli);
+		stln    =       strlen(nomcoli);
+		/* Si la description est générée, on copie simplement le nom.		*/
+		if (nuldesc){
+			pL->FmtI[i].Name = (char *)calloc(stln+1, (size_t)sizeof(char));
+			strcpy(pL->FmtI[i].Name, nomcoli);
+		}
+		if (stricmp(pL->FmtI[i].Name, nomcoli)){
+			/* Nom différents: selon le niveau d'avertissement choisi on    */
+			/* considère cela comme une erreur ou non:						*/
+			if (strlen(pL->FmtI[i].Name) && strlen(nomcoli)){
+				/* Les noms different */
+				switch (pL->NWarnErr){
+					case WARNON:
+						/* Emmettre une ANO:								*/
+						DSO_Erreur (
+							(DSO_xGen *)pGen,
+							"%s ligne %d Colonne annoncee:%s trouvee:%s\n",
+							__FILE__,
+							__LINE__,
+							pL->FmtI[i].Name,
+							nomcoli
+						);
+						/* Mais on ne sort pas, car possible de continuer	*/
+						/* On passe simplement au suivant (break).			*/
+						break;
+					case WARNERR:
+						/* Emmettre une ERREUR:								*/
+						DSO_Erreur (
+							(DSO_xGen *)pGen,
+							"%s ligne %d Colonne annoncee:%s trouvee:%s\n",
+							__FILE__,
+							__LINE__,
+							pL->FmtI[i].Name,
+							nomcoli
+						);
+						/* Puisque l'on a demdé un contrôle strict on stoppe*/
+						return KO;
+						break;
+					default:
+						/* On ne genere ni erreur ni warning				*/
+						break;
+				}
+			}else{
+				/* Comme certaines expressions calculees n'ont pas de nom de*/
+				/* colonnes (ex: SUM(col)), si on met "" dans le nom de		*/
+				/* colone, c'est qu'on ne veut pas verifier le nom. Dans ce	*/
+				/* cas, que l'on ait demandé un contrôle strict ou pas, on	*/
+				/* ne génère pas d'erreur. Une autre solution consiste à	*/
+				/* créer un ALIAS de nom de select-item (ex:SUM(col) as nom	*/
+				/* ainsi, notre donnée aura réellement un nom qui pourra	*/
+				/* être comparé au nom renvoyé par ORACLE.					*/
+				/* Ne rien faire et continuer normalement.					*/
+				;
+			}
+		}
+		/* Contrôle des types de données renvoyées par ORACLE:				*/
+		switch (*type){
+			case ORACHAR :
+				/* Pas de conversion de longueur sauf si TO_CHAR (à voir)	*/
+				/* Remarque: il semble que le type STRING (type 5) soit	 +	*/
+				/* facile à gérer et adapté que le type 1 ORACHAR.			*/
+				break;
+			case ORANUMB :
+				/* NUMBER(précision,scale)									*/
+				sqlprc(&(Cur->select_dp->L[i]), &precision, &scale);
+                /* Si type est NUMBER simplement, precision et scale = 0	*/
+				if (precision == 0) precision = 40;
+				if ((scale > 0) || (precision + scale > 10)){
+					/* il y a des virgules => on prend un double.			*/
+					*lng = sizeof(double);
+				}else{
+					/* Il n'y a pas de virgule => on prend un long			*/
+					*lng = sizeof(long);
+				}
+				break;
+			case ORALONG :
+				*lng = 240;
+				break;
+			case ORAROWI :
+				*lng = 18;
+				break;
+			case ORADATE :
+				*lng = 9;
+				break;
+			case ORACRAW :
+				break;
+			case ORALRAW :
+				*lng = 240;
+				break;
+		}
+		/* Mise à jour de la taille réservée pour la copie des données.		*/
+		if (*type != ORANUMB){
+			/* On augment la taille de 1 pour que ORACLE laisse un blanc    */
+			/* entre chaque champ successif chaîne de caractères du tableau */
+			/* ainsi on aura plus qu'à y mettre le \0                                               */
+			(*lng)++;
+			Cur->select_dp->V[i] = (char *)
+				realloc(
+					Cur->select_dp->V[i],
+					pL->Maxbuf * (*lng)
+				);
+		}else{
+			Cur->select_dp->V[i] = (char *)
+				realloc(
+					Cur->select_dp->V[i],
+					pL->Maxbuf * (*lng)
+				);
+		}
+        Cur->select_dp->I[i] = (short *)
+			realloc(
+				Cur->select_dp->I[i],
+				pL->Maxbuf * sizeof(short)
+			);
+		/* On force tous les types sauf LONG RAW et NUMBER en caractères	*/
+		if ((*type)!= ORALRAW && (*type) != ORANUMB) (*type) = ORA_STR;
+		/* On force le type des nombres à int ou double selon la virgule	*/
+		if (*type == ORANUMB){
+			if ((scale > 0) || (precision + scale > 10)){
+				*type = ORA_FLO;  /* double */
+			}else{
+				*type = ORA_INT;  /* long */
+			}
+		}
+		if (nuldesc){
+			pL->FmtI[i].Type	=	*type;
+			pL->FmtI[i].Lng		=	(short)(*lng);
+		}
+	}
+	EXEC SQL WHENEVER SQLERROR CONTINUE;
+	return OK;
+}
+/****************************************************************************/
+/* 83) UtiExeRequ2().														*/
+/* Exécution directe d'une requète autre que SELECT.						*/
+/* Cette fonction permet aussi bien d'exécuter des DDL statements que des	*/
+/* DML statements.															*/
+/* Cette fonction est exactement la même que la précédente sauf que la		*/
+/* structure d'écriture est déjà crée à l'exterieur.						*/
+/****************************************************************************/
+DLLSO	int UtiExeRequ2(UTI_LECT *l, char *dynstmt)
+{
+	EXEC SQL BEGIN DECLARE SECTION;
+		SQL_CURSOR	*csr;
+		char		dyn_statement[STBIG];
+	EXEC SQL END DECLARE SECTION;
+	
+	int			Retour;
+	SCur		*pCur	=	l->pGen->Curs[l->cnx];
+	DSO_xGen	*pGen	=	pCur->refgen;
+	SQL_CURSOR	oldcsr;
+	
+	EXEC SQL CONTEXT USE :pCur->ctx;
+	parse_flag = 1;
+	strcpy(dyn_statement, dynstmt);
+	EXEC SQL PREPARE S FROM :dyn_statement;
+
+	parse_flag = 0;
+	memcpy(&oldcsr, &pCur->cur, sizeof(SQL_CURSOR));
+	csr	=	&pCur->cur;
+	
+	EXEC SQL WHENEVER SQLERROR DO sqlerror(pGen, "Erreur UtiExeRequ2", pCur->ctx);
+	/* Allouer le curseur:	*/
+	EXEC SQL ALLOCATE :csr;
+
+	l->Nbuf =       1;
+	/* Exécution qui provoque l'écriture, ou bien l'update...				*/
+	Retour = LectWriteLine(pCur);
+	memcpy(&pCur->cur, &oldcsr, sizeof(SQL_CURSOR));
+	EXEC SQL WHENEVER SQLERROR CONTINUE;
+	return Retour;
+}
+/****************************************************************************/
+/* 86) LectWriteLine().														*/
+/* Fonction permettant d'exécuter la requète stockée dans la structure de	*/
+/* lecture/écriture. Cette fonction est plutôt dédiée aux UPDATE et INSERTS	*/
+/* pour lesquels c'est l'ouverture du CURSEUR qui fait l'exécution réélle de*/
+/* la requète. En effet, pour ce type de requètes, après le OPEN, les		*/
+/* données sont insérées ou updatées, et il n'est nul besoin de faire des	*/
+/* fetch après.																*/
+/****************************************************************************/
+DLLSO	int LectWriteLine(SCur *Cur)
+{
+	int		i, sav = 0;
+	int		Retour = OK;
+	
+	EXEC SQL BEGIN DECLARE SECTION;
+		int	n;
+	EXEC SQL END DECLARE SECTION;
+	
+	SQLDA *bind_dp, bind_sav;
+	EXEC SQL CONTEXT USE :Cur->ctx;
+
+	n		=	Cur->reflec->Nbuf;
+	bind_dp	=	Cur->bind_dp;
+
+Retry:
+	/* Reset Code retour pour réexécution block:							*/
+	Cur->refgen->codret = OK;
+	if (n == 0) return Retour;				/* OCI error si :n est à zéro	*/
+	EXEC SQL WHENEVER SQLERROR DO sqlerror(Cur->refgen, "Erreur LectWriteLine", Cur->ctx);
+	EXEC SQL for :n OPEN C USING DESCRIPTOR bind_dp;
+
+	/* Incrémenter le nombre de lignes écrites:								*/
+    Cur->reflec->NbLigne += sqlca.sqlerrd[2];
+	/* Remarque: pour les loader, ou autres chargements, si on a une erreur */
+	/* par exemple un DUPLICATE KEY ou autre, sqlca.sqlerrd[2] vaudra par ex*/
+	/* 4 si les 4 1ères lignes on pu être traitées. Cette valeur représente */
+	/* l'indicae dans le tableau, du 1er élément ayant causé l'erreur.		*/
+	/* AUSSI, si l'on vaut dans les loaders pouvoir charger quand même les  */
+	/* données même si il y a des erreurs, on positionnera une OPTION et on */
+	/* pourra effectuer une boucle en "sautant les 1ers éléments déjà		*/
+	/* insérés et en retirant la ligne en erreur (on l'écrit alors dans le  */
+	/* fichier .BAD.														*/
+	/* Ainsi, en ré-itérant la boucle essai-erreur, on est à même de tout   */
+	/* charger même si il y a des erreurs.									*/
+	if (sqlca.sqlcode < 0){
+		if (Cur->reflec->MODE == CANCEL_LINE){
+			/* SPOOLER la ligne en erreur:									*/
+			SpoolBAD(Cur, sqlca.sqlerrd[2], 1);
+			/* Sauver les adresses des tableaux de bind_dp pour restitution:*/
+			if (!sav){
+				bind_sav.V = (char **)calloc(Cur->reflec->NfmtO, sizeof(char *));
+				for (i = 0; i < Cur->reflec->NfmtO; i++){
+					bind_sav.V[i] = bind_dp->V[i];
+				}
+				sav = 1;
+			}
+			/* Modifier les adresses des tableaux de bind_dp pour pointer   */
+			/* après la ligne en erreur:									*/
+			for (i = 0; i < Cur->reflec->NfmtO; i++){
+				bind_dp->V[i] =
+					bind_dp->V[i] +
+					(sqlca.sqlerrd[2]+1) * Cur->reflec->FmtO[i].Lng;
+			}
+			/* décrémenter n:												*/
+			n = n - sqlca.sqlerrd[2] - 1;
+			goto Retry;
+		}else if (Cur->reflec->MODE == CANCEL_BLOCK){
+			/* SPOOLER les ERREURS: tout le buffer: mais ne pas sortir en   */
+			/* erreur:														*/
+			SpoolBAD(Cur, sqlca.sqlerrd[2], 0);
+		}else{
+			/* EXIT_ON_ERROR: spooler les erreur et sortie en erreur:		*/
+			SpoolBAD(Cur, sqlca.sqlerrd[2], 0);
+			return KO;
+		}
+	}
+	if (sav){
+		/* Restiturer le bind_dp sauvé:										*/
+		for (i = 0; i < Cur->reflec->NfmtO; i++){
+			bind_dp->V[i] = bind_sav.V[i];
+		}
+		free(bind_sav.V);
+	}
+	/* A priori bind_dp->I[] n'a pas besoin d'avoir un elt par ligne mais	*/
+	/* seult un par colonne.												*/
+	if (Cur->refgen->codret == KO) return KO;
+	/* Fermeture du curseur sans release:									*/
+	CloseCursor(Cur, FALSE, TRUE);
+	EXEC SQL WHENEVER SQLERROR CONTINUE;
+	return Retour;
+}
+/****************************************************************************/
+/* 87) LectFetchLine().														*/
+/* FETCH d'un CURSEUR.														*/
+/* La fonction renvoie le nombre d'éléments "rows processed".				*/
+/****************************************************************************/
+int LectFetchLine(SCur *Cur)
+{
+	EXEC SQL BEGIN DECLARE SECTION;
+		int	n;
+	EXEC SQL END DECLARE SECTION;
+
+    int			type, isnul, lng, j, Retour = 0;
+	short		i;
+	SQLDA		*select_dp;
+	SQLDA		*bind_dp;
+	UTI_LECT	*reflec;
+	void		***datas;
+	
+	if ((!(reflec=Cur->reflec)) || (!(datas = reflec->Data))) return KO;
+
+	EXEC SQL CONTEXT USE :Cur->ctx;
+	select_dp	=	Cur->select_dp;
+	bind_dp		=	Cur->bind_dp;
+
+
+	EXEC SQL WHENEVER SQLERROR DO sql_error(Cur);
+	/* Par défaut, on force le status à FIN:								*/
+	reflec->status = FIN;
+	/* FETCH en une SEULE fois un PAQUET de reflec->Maxbuf lignes:			*/
+	n = reflec->Maxbuf;
+	EXEC SQL FOR :n FETCH C USING DESCRIPTOR select_dp;
+	/* Si tout s'est bien passé et qu'il reste plus de reflec->Maxbuf,		*/
+	/* alors, la fonction FETCH a complètement rempli le buffer. Sinon		*/
+	/* c'est qu'on a fetché le dernier bloc, et PROC renvoie NOT FOUND meme */
+	/* si on en a lu un bout: c'est pourquoi on génère pas de code			*/
+	/* WHENEVER NOT FOUND. Si c'est une erreur, c'est autre chose:			*/
+	/* Sql_Error prend le relai.											*/
+	/* rem: sqlerrd[2] renvoie le cumul TOTAL de lignes du curseur.			*/
+    Retour = reflec->Nbuf = sqlca.sqlerrd[2] - reflec->NbLigne;
+	if (Retour > 0) reflec->status = OK;
+
+	/* ---------------------------------------------------------------------*/
+	/* Boucle de récupération des données:									*/
+	/* à chaque tour, on récupère Nbuf lignes de la requète					*/
+	/* En sortie on a un tableau de Maxbuf (ou -) structures				*/
+	/* de pointeurs struct[j]												*/
+	/* ---------------------------------------------------------------------*/
+	for (j = 0; j < reflec->Nbuf; j++){
+		for (i = 0; i < Cur->select_dp->F; i++){
+			type	=	Cur->select_dp->T[i];
+			lng		=	(int)Cur->select_dp->L[i];
+			isnul	=	*(Cur->select_dp->I[i] + j);
+			if (isnul < 0){
+				;
+				/* NULL value:  on laisse datas[j][i] à NULL				*/
+				/* ATTENTION à l'utilisation !!								*/
+			}else{
+				datas[j][i]	=	Cur->select_dp->V[i] + j * lng;
+			}
+		}
+	}
+	/*----------------------------------------------------------------------*/
+	/* Vérification si il existe une méthode Post-Fetch et si oui, on		*/
+	/* l'appelle après le FETCH physique du BLOC:							*/
+	/* Cela sert par exemple de charger des AVL avant les Convert des cols	*/
+	/* individuels qui peuvent avoir besoin de ces AVL (optimisation)		*/
+	/*----------------------------------------------------------------------*/
+	if (reflec->PostFetch){
+		if ((*reflec->PostFetch)(reflec) == KO){
+			return KO;
+		}
+	}
+	/*----------------------------------------------------------------------*/
+	/* Une fois la méthode PostFetch appelée, on appelle les règles de		*/
+	/* convertion explicites de l'utilisateur si il y en a, pour chaque		*/
+	/* ligne et colonne du buffer ->Convert().								*/
+	/*----------------------------------------------------------------------*/
+	if (CallRGCols(reflec) != OK){
+		return KO;
+	}
+	return Retour;
+}
+/****************************************************************************/
+/* 105) DeleteCursor().														*/
+/* Detruire le curseur et sa référence dans le tableau des connexions:		*/
+/****************************************************************************/
+DLLSO	int DeleteCursor(DSO_xGen *pGen, int cnx)
+{
+		EXEC SQL BEGIN DECLARE SECTION;
+			sql_context	ctx;
+		EXEC SQL END DECLARE SECTION;
+        int		j;
+        SCur	*pc;
+		EXEC SQL WHENEVER SQLERROR CONTINUE;
+	
+		pc	=	pGen->Curs[cnx];
+		if (!pc){
+			/* Si le curseur est à NULL on sort sans le détruire:			*/
+			/* en principe ce n'est pas forcément un erreur car en effet:	*/
+			/* On peut avoir déjà effacé le curseur en ayant appellé		*/
+			/* UtiLectDelete, si cette dernière fonction a été appelée avant*/
+			/* Dans ce cas, elle positionne son curseur à NULL, après		*/
+			/* l'avoir libéré, férmé et desalloué.							*/
+			return  KO;
+		}
+		/* Si par exemple la connection a plantée, on a pas alloué bind_dp	*/
+		/* cependant on a déjà alloué un contexte, donc on teste la nullité	*/
+		/* pour ne pas détruire bind_dp si il est NULL, par contre on fera	*/
+		/* le CONTEXT FREE.                                                                                                     */
+		if (pc->bind_dp){
+			/* liberer ptrs alloués pour binds et select descriptors.		*/
+			for (j = 0; j < MAX_ITEMS; j++){
+				if (pc->bind_dp->V[j]){
+					free(pc->bind_dp->V[j]);
+				}
+				if (pc->bind_dp->I[j]){
+					free(pc->bind_dp->I[j]);
+				}
+				if (pc->select_dp->V[j]) free(pc->select_dp->V[j]);
+				if (pc->select_dp->I[j]) free(pc->select_dp->I[j]);
+			}
+			/* Libérer l'espace utilisé par les descripteurs eux-mêmes:		*/
+			sqlclu(pc->bind_dp);
+			sqlclu(pc->select_dp);
+			/* Fermeture du curseur:										*/
+			CloseCursor(pc, TRUE, TRUE);
+		}
+		/* Libération du contexte associé au curseur:						*/
+		ctx = pc->ctx;
+		EXEC SQL CONTEXT FREE :ctx;
+
+		/* Libérer le Statement SQL qui maintenant est dynamique sur le TAS:*/
+		if (pc->DynStmt){
+			free(pc->DynStmt);
+			pc->DynStmt = NULL;
+		}
+		/* Libérer pointeur pour pouvoir réutiliser pour connex utlérieure	*/
+		pGen->Curs[cnx] = NULL;
+		/* Une connexion de moins */
+		if (pGen->nbcnx) pGen->nbcnx--;
+		free(pc);
+		return OK;
+}
+/****************************************************************************/
+/* 108) DSO_FinApp().														*/
+/* Fonction Standarde de de fin de programme: il faut toujours appeler cette*/
+/* fonction en sortie de programme.											*/
+/****************************************************************************/
+DLLSO	int DSO_FinApp(DSO_xGen *pGen)
+{
+	EXEC SQL BEGIN DECLARE SECTION;
+		sql_context	ctx;	/* Contexte GLOBAL pour PRO*C conventionnel		*/
+	EXEC SQL END DECLARE SECTION;
+	
+	short	l, nbcnx, nchp;
+	SCur	*pc;
+	
+	EXEC SQL WHENEVER SQLERROR CONTINUE;
+	nbcnx = pGen->nbcnx;
+	/* 1: Libérer les éventuelles structures de Lecture par curseurs qui	*/
+	/* pourraient ne pas être affiliées à une synchro:						*/
+	for (l = 0; l < MAXCON; l++){
+		pc = pGen->Curs[l];
+		/* Même si le curseur n'est pas associé à une synchro il peut l'être*/
+		/* a une structure de lecture simple:								*/
+		if (pc && (pc->reflec)) UtiLectDelete(pc->reflec);
+		if (pc) DeleteCursor(pGen, l);
+	}
+	/* Si il reste des structures de lecture, ce sont des structures fichier*/
+	for (l = 0; l < MAX_LECT; l++){
+		/* Pour chaque source de lecture:									*/
+		if (pGen->TbLect[l]){
+			/* Si on a affaire à une source de lecture connectée,           */
+			/* detruire le curseur et la connexion correspondante.          */
+			/* Destruction de la structure de lecture associée:				*/
+			/* elle detruit egalement le curseur:							*/
+			UtiLectDelete(pGen->TbLect[l]);
+		}
+	}
+	/* Mettre à jour les infos ellapsed ... même si aucun curseur			*/
+	/* n'a été utilisé.														*/
+	UTI_UpdEndTask(pGen, 0, -1, NULL);
+	/* Destruction de la liste des tâches:									*/
+	/* Eventuellement, on écrira ces informations dans le fichier de LOG.   */
+	if (pGen->LsTasks) DeleteListe (pGen->LsTasks, pGen);
+	/* destruction de la liste de suivi:									*/
+	nchp = 5;
+	if (pGen->LstNmSuivTrt) DeleteListe (pGen->LstNmSuivTrt, &nchp);
+	nchp = 2; /* A mettre: nombre de champs de la table DSOTRT:				*/
+	if (pGen->lsparm) DeleteListe (pGen->lsparm, &nchp);
+	/* Remarque: la libération des structures de lectures par fichier hors  */
+	/* synchros définies par l'utilisateur doivent être libérées par lui	*/
+	/* en, appelant UtiLectDelete.											*/
+	if (pGen->log){
+		fprintf(pGen->log, "-------------------------------------------------------------------------------\n");
+		fprintf(pGen->log, "APPLICATION %s terminee:", pGen->appn);
+		fprintf(pGen->log, "\tFin a:%s\n", SysGetDateTime());
+		fprintf(pGen->log, "\t\t\tCode Retour=%d\n", pGen->codret);
+		fprintf(pGen->log, "-------------------------------------------------------------------------------\n");
+		/* Fermeture des fichiers:                                                                                              */
+		fclose(pGen->log);
+	}
+	if (pGen->err) fclose(pGen->err);
+	if (pGen->err) fclose(pGen->err);
+	/* Fermeture du contexte GLOBAL:                */
+	ctx = GENCTX;
+	EXEC SQL CONTEXT FREE :ctx;
+	return OK;
+}
+/****************************************************************************/
+/* 88) sql_error().															*/
+/* Fonction commune de gestion/affichage des erreurs SQL.					*/
+/****************************************************************************/
+void sql_error(SCur *pCur)
+{
+	UTI_LECT	*pl	=	pCur->reflec;
+	pl->status		=	KO;
+	pl->pGen->codret=	KO;
+	/* Affichage de la structure de communication ayant provoqué l'erreur:	*/
+	DSO_Erreur(
+		pl->pGen,
+		"Erreur: structure d'accès ORACLE:%s\n",
+		pl->ReqName
+	);
+	
+	sqlerror(pCur->refgen, "sql_error", pCur->ctx);
+	/* Si compilation, Affichage de l'erreur de compilation (dont offset):	*/
+	if (parse_flag){
+		DSO_Erreur(
+			pl->pGen,
+			"Parse error at character offset %d.\n",
+			sqlca.sqlerrd[4]
+		);
+	}
+}

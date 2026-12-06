@@ -1,0 +1,46 @@
+/*//////////////////////////////////////////////////////////////////////////*/
+/* BLOC commun PC pour avoir accès aux TYPEDEF PRO*C. Cela évite d'être		*/
+/* obligés de précompiler NOYUTI17.C dans lequel on s'est embêté à enlever	*/
+/* tous les EXEC SQL pour en faire un VRAI (C) et afin de ne pas avoir à	*/
+/* précompiler à chaque fois NOYUTI17.C pour des modification ne concernant	*/
+/* pas le PRO*C.															*/
+/*																			*/
+/* Par contre, les fichiers													*/
+/*	- NoyPROC.pc et															*/
+/*	- NoyPROC.h			forment un tout en PRO*C							*/
+/* On y a donc regroupé toutes les fonction à "EXEC SQL"					*/
+/*																			*/
+/* Quand à:																	*/
+/*	- NoyTST.pc et NoyTST.h sont des PRO*C, tant que l'on souhaite utiliser	*/
+/*    du PRO*C dans le source principal, ce qui n'est pas forcément le cas,	*/
+/*    puisque l'on peut se contenter d'utiliser la DLL librairie (dans ce	*/
+/*    cas le module principal devient un simple C/H mais qui doit inclure	*/
+/*    NoyUti17.h car les typedef doivent exister. Or de + les typedef		*/
+/*    utilisant des types ORACLE, il est nécessaire pour que NoyUti17.h		*/
+/*    soit "incluable" que ce soit une petit .PC vide que l'on précompile en*/
+/*    .H à inclure ce qui est un peu tordu je le concède mais fonctionne	*/
+/*    très bien et évite de re précompiler tout source n'ayant pas de PC.	*/
+/*//////////////////////////////////////////////////////////////////////////*/
+/*//////////////////////////////////////////////////////////////////////////*/
+/* ------------------------------------------------------------------------ */
+/* inclusion des HEADERS PRO*C												*/
+/* ------------------------------------------------------------------------ */
+#include <sqlca.h>
+#include <sqlda.h>
+#include <oraca.h>
+
+#ifndef NULL
+	#define NULL  0
+#endif
+/* ------------------------------------------------------------------------ */
+char    sysdate[250];		/* Date système (globale)						*/
+/* ------------------------------------------------------------------------ */
+
+/* Comme ce petit PC a pour but de générer un .H avec les simples entêtes	*/
+/* déclaratives nécessaire à tout fichier C ou H utilisant les types		*/
+/* SQL_CURSOR, SQL_CONTEXT ..., on lui associe le define NOYPROC			*/
+/* qui permettra à chaque module de n'inclure qu'une fois les communs		*/
+/* car sinon cela ne compile plus.											*/
+
+#define COMMON
+
