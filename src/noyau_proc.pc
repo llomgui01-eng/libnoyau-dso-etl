@@ -1295,7 +1295,8 @@ DLLSO	int DSO_FinApp(DSO_xGen *pGen)
 		sql_context	ctx;	/* Contexte GLOBAL pour PRO*C conventionnel		*/
 	EXEC SQL END DECLARE SECTION;
 	
-	short	l, nbcnx, nchp;
+	short	l, nbcnx;
+	int		nchp;
 	SCur	*pc;
 	
 	EXEC SQL WHENEVER SQLERROR CONTINUE;
@@ -1343,8 +1344,7 @@ DLLSO	int DSO_FinApp(DSO_xGen *pGen)
 		/* Fermeture des fichiers:                                                                                              */
 		fclose(pGen->log);
 	}
-	if (pGen->err) fclose(pGen->err);
-	if (pGen->err) fclose(pGen->err);
+	if (pGen->err) { fclose(pGen->err); pGen->err = NULL; }
 	/* Fermeture du contexte GLOBAL:                */
 	ctx = GENCTX;
 	EXEC SQL CONTEXT FREE :ctx;

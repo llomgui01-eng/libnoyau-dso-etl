@@ -12,7 +12,7 @@ PROCFLAGS = -fcommon threads=yes hold_cursor=yes varchar=yes parse=partial code=
             include=$(SRC_DIR) include=$(ORACLE_INC) \
             sys_include=/usr/lib/gcc/x86_64-linux-gnu/13/include sys_include=/usr/include sys_include=/usr/include/x86_64-linux-gnu
 
-CFLAGS = -fcommon -Wall -fPIC -pthread -O2 -I$(SRC_DIR) -I$(ORACLE_INC)
+CFLAGS = -g -fcommon -Wall -fPIC -pthread -O2 -I$(SRC_DIR) -I$(ORACLE_INC)
 LDFLAGS = -shared -pthread -L$(ORACLE_LIB) -lclntsh
 
 TARGET = $(BUILD_DIR)/libnoyau.so
