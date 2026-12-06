@@ -295,7 +295,7 @@ DLLSO	double CmpFields(DSO_xGen *pGen, When *ni, int evnS)
 						/* avec un EPSILON de référence pour gommer les PB	*/
 						/* de virgules folttante en fin de nombre.			*/
 						/* ------------------------------------------------ */
-						sprintf(v2, "%lf", dj);
+						sprintf(v2, "%lf", *dj);
 						rescmp	=	stricmp(ci, v2);
 
 						#ifdef UTI_DBG

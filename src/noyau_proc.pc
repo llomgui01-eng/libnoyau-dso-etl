@@ -460,8 +460,8 @@ DLLSO	SCur *NewCursor(
 	pCur->reflec    =       pLect;
 	/* Allocation effective du curseur:										*/
 	if (AllocateCursor(pCur) != OK){
-		free(pCur);
 		pCur->reflec	=	NULL;
+		free(pCur);
 		return NULL;
 	}
 	/* Ajouter le curseur à la liste des curseurs utilisés par l'appli:		*/
