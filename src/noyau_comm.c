@@ -107,7 +107,7 @@ DLLSO	int DSO_BeginTraceBase(DSO_xGen *pGen, UTI_LECT *l1, long seq)
 	/* On verifie que le traitement n'est pas deja en cours (mon4) */
 	sprintf(rq, mon4, 1, "20/12/2005");
 	Retour = UtiLectCreateFAuto(
-		"ref_r1", "bergere14", "AGAP_BCK_PP",
+		pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
 		&l2, pGen, rq, "ID1");
 	l2->FetchOrRead(l2);
 	pcnt		=	(double **)l2->Data[l2->Curline];
@@ -119,7 +119,7 @@ DLLSO	int DSO_BeginTraceBase(DSO_xGen *pGen, UTI_LECT *l1, long seq)
 	/* On verifie les exclusions mutuelles sur le traitement (mon5) */
 	sprintf(rq, mon5, 1, 1);
 	Retour = UtiLectCreateFAuto(
-		"ref_r1", "bergere14", "AGAP_BCK_PP",
+		pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
 		&l3, pGen, rq, "ID1");
 	l3->FetchOrRead(l3);
 	pcnt_exmut		=	(double **)l3->Data[l3->Curline];
@@ -130,7 +130,7 @@ DLLSO	int DSO_BeginTraceBase(DSO_xGen *pGen, UTI_LECT *l1, long seq)
 
 
 	sprintf(rq, mon1, seq);
-	/*UtiExeRequ(l1->pGen, "ref_r1", "bergere14", "AGAP_BCK_PP", rq);*/
+	/*UtiExeRequ(l1->pGen, pGen->MainUname, pGen->MainPassw, pGen->MainInsta, rq);*/
 	Retour = UtiExeRequ2(l1, rq);
 	
 	return Retour;
@@ -182,7 +182,7 @@ DLLSO	int DSO_ErreurBase(DSO_xGen *pGen, UTI_LECT *l1,
 	
 	/* Allocation d'un nouveau numero de sequence pour le rejet */
 	Retour = UtiLectCreateFAuto(
-		"ref_r1", "bergere14", "AGAP_BCK_PP",
+		pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
 		&l2, pGen, "select suivi_seq_id_rejet.nextval from dual", "ID1");
 	l2->FetchOrRead(l2);
 	pcnt_rej		=	(double **)l2->Data[l2->Curline];

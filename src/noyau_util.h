@@ -10,20 +10,20 @@
 /* ENVIRONNEMENT NT															*/
 /* ------------------------------------------------------------------------	*/
 #ifdef WIN32
-	#include "C:\\Program Files\\Microsoft Visual Studio\\VC98\\Include\\stdlib.h"
-	#include "C:\\Program Files\\Microsoft Visual Studio\\VC98\\Include\\stdio.h"
-	#include "C:\\Program Files\\Microsoft Visual Studio\\VC98\\Include\\string.h"
-	#include "C:\\Program Files\\Microsoft Visual Studio\\VC98\\Include\\time.h"
-	#include "C:\\Program Files\\Microsoft Visual Studio\\VC98\\Include\\malloc.h"
-	#include "C:\\Program Files\\Microsoft Visual Studio\\VC98\\Include\\stdarg.h"
-	#include "C:\\Program Files\\Microsoft Visual Studio\\VC98\\Include\\math.h"
-	#include "C:\\Program Files\\Microsoft Visual Studio\\VC98\\Include\\io.h"
-	#include "C:\\Program Files\\Microsoft Visual Studio\\VC98\\Include\\conio.h"
-	#include "C:\\Program Files\\Microsoft Visual Studio\\VC98\\Include\\fcntl.h"
-	#include "C:\\Program Files\\Microsoft Visual Studio\\VC98\\Include\\process.h"
+	#include <stdlib.h>
+	#include <stdio.h>
+	#include <string.h>
+	#include <time.h>
+	#include <malloc.h>
+	#include <stdarg.h>
+	#include <math.h>
+	#include <io.h>
+	#include <conio.h>
+	#include <fcntl.h>
+	#include <process.h>
 
-	#define LOGDIR  "C:\\SFRI1_GAP\\CMM\\Projet AGAPES P2\\PILOTE\\LOG\\"
-	#define COMDIR  "C:\\SFRI1_GAP\\CMM\\Projet AGAPES P2\\PILOTE\\LOG\\"
+	#define LOGDIR  ".\\"
+	#define COMDIR  ".\\"
 #else
 /* ------------------------------------------------------------------------	*/
 /* ENVIRONNEMENT VAX-VMS													*/

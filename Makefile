@@ -37,3 +37,11 @@ $(TARGET): $(OBJS)
 
 clean:
 	rm -rf $(BUILD_DIR)
+
+TEST_BIN = $(BUILD_DIR)/test_dso
+
+$(TEST_BIN): tests/test_dso.c $(TARGET)
+	$(CC) -g -fcommon -Wall -O2 -I$(SRC_DIR) -I$(ORACLE_INC) $< -L$(BUILD_DIR) -lnoyau -L$(ORACLE_LIB) -lclntsh -lm -Wl,-rpath,'$$ORIGIN' -o $@
+
+test: $(TEST_BIN)
+	TNS_ADMIN=$(PWD)/tns $(TEST_BIN) "/user=dso_test/passwd=DsoTest123/base=FREEPDB1/module=BENCH/app=TEST/date=08-12-2026:09.00/source=ORACLE/heure=2359/delai=1/oramod=1/trace=1"

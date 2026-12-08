@@ -1,0 +1,19 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug test_dso (GDB)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/test_dso",
+      "args": ["/user=dso_test/passwd=DsoTest123/base=FREEPDB1/module=BENCH/app=TEST/date=08-12-2026:09.00/source=ORACLE/heure=2359/delai=1/oramod=1/trace=1"],
+      "stopAtEntry": false,
+      "cwd": "${workspaceFolder}",
+      "environment": [{ "name": "TNS_ADMIN", "value": "${workspaceFolder}/tns" }],
+      "externalConsole": false,
+      "MIMode": "gdb",
+      "miDebuggerPath": "/usr/bin/gdb",
+      "preLaunchTask": "Build DSO & Test"
+    }
+  ]
+}

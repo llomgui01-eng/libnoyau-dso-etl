@@ -1,3 +1,10 @@
 build/
 *.bak
 build_log.txt
+
+core_lib/
+*.log
+*.bad
+*.err
+build_log.txt
+exemples_metier/
