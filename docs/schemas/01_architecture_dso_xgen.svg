@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="320">
+<rect width="800" height="320" fill="#f8fafc" rx="10"/>
+<text x="400" y="32" font-family="Arial" font-size="17" font-weight="bold" fill="#0f172a" text-anchor="middle">1. Architecture Centrale DSO_xGen &amp; Contextes Oracle Pro*C</text>
+<rect x="250" y="50" width="300" height="65" fill="#1e3a8a" rx="8"/>
+<text x="400" y="78" font-family="Arial" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">DSO_xGen (Contexte Global)</text>
+<text x="400" y="100" font-family="Arial" font-size="11" fill="#dbeafe" text-anchor="middle">Parametres | GENCTX | TbLect[] | Traces</text>
+<rect x="40" y="155" width="215" height="125" fill="#fff" stroke="#2563eb" stroke-width="2" rx="8"/>
+<text x="147" y="182" font-family="Arial" font-size="13" font-weight="bold" fill="#1e40af" text-anchor="middle">Flux Oracle (Pro*C)</text>
+<text x="147" y="210" font-family="Arial" font-size="11" fill="#334155" text-anchor="middle">SQL_CONTEXT &amp; SQLDA</text>
+<text x="147" y="232" font-family="Arial" font-size="11" fill="#334155" text-anchor="middle">ARRAY FETCH / INSERT</text>
+<text x="147" y="254" font-family="Arial" font-size="11" fill="#334155" text-anchor="middle">Multi-bases &amp; Multi-threads</text>
+<rect x="292" y="155" width="215" height="125" fill="#fff" stroke="#059669" stroke-width="2" rx="8"/>
+<text x="400" y="182" font-family="Arial" font-size="13" font-weight="bold" fill="#065f46" text-anchor="middle">Flux Fichiers &amp; Memoire</text>
+<text x="400" y="210" font-family="Arial" font-size="11" fill="#334155" text-anchor="middle">Fixe / Delimite / Offsets</text>
+<text x="400" y="232" font-family="Arial" font-size="11" fill="#334155" text-anchor="middle">SQL*Loader (.bad/.err)</text>
+<text x="400" y="254" font-family="Arial" font-size="11" fill="#334155" text-anchor="middle">Debit &gt; 1,6 M lignes/s</text>
+<rect x="545" y="155" width="215" height="125" fill="#fff" stroke="#7c3aed" stroke-width="2" rx="8"/>
+<text x="652" y="182" font-family="Arial" font-size="13" font-weight="bold" fill="#5b21b6" text-anchor="middle">Moteur ETL &amp; Regles</text>
+<text x="652" y="210" font-family="Arial" font-size="11" fill="#334155" text-anchor="middle">Arbres AVL multi-cles</text>
+<text x="652" y="232" font-family="Arial" font-size="11" fill="#334155" text-anchor="middle">Arbres syntaxiques WHEN</text>
+<text x="652" y="254" font-family="Arial" font-size="11" fill="#334155" text-anchor="middle">Sync &amp; Ruptures multi-niveaux</text>
+</svg>

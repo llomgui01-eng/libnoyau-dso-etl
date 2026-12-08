@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="290">
+<rect width="800" height="290" fill="#f8fafc" rx="10"/>
+<text x="400" y="32" font-family="Arial" font-size="17" font-weight="bold" fill="#0f172a" text-anchor="middle">5. Synchronisation Multi-Sources (UTI_SYNC) &amp; Ruptures</text>
+<rect x="35" y="75" width="210" height="65" fill="#dbeafe" stroke="#2563eb" stroke-width="2" rx="8"/>
+<text x="140" y="102" font-family="Arial" font-size="12" font-weight="bold" fill="#1e40af" text-anchor="middle">Flux A (Reference / Fichier)</text>
+<text x="140" y="122" font-family="Arial" font-size="11" fill="#1e3a8a" text-anchor="middle">Trie sur cle (REGION, CUST_ID)</text>
+<rect x="35" y="165" width="210" height="65" fill="#dcfce7" stroke="#16a34a" stroke-width="2" rx="8"/>
+<text x="140" y="192" font-family="Arial" font-size="12" font-weight="bold" fill="#15803d" text-anchor="middle">Flux B (Table Oracle Cible)</text>
+<text x="140" y="212" font-family="Arial" font-size="11" fill="#14532d" text-anchor="middle">Trie sur cle (REGION, CUST_ID)</text>
+<rect x="295" y="75" width="230" height="155" fill="#fff" stroke="#0f172a" stroke-width="2" rx="8"/>
+<text x="410" y="102" font-family="Arial" font-size="13" font-weight="bold" fill="#0f172a" text-anchor="middle">Moteur Synchronize()</text>
+<text x="410" y="128" font-family="Arial" font-size="11" fill="#059669" text-anchor="middle">Cle A &lt; Cle B -&gt; INSERT</text>
+<text x="410" y="152" font-family="Arial" font-size="11" fill="#2563eb" text-anchor="middle">Cle A == Cle B -&gt; UPDATE</text>
+<text x="410" y="176" font-family="Arial" font-size="11" fill="#dc2626" text-anchor="middle">Cle A &gt; Cle B -&gt; DELETE</text>
+<text x="410" y="205" font-family="Arial" font-size="11" fill="#475569" text-anchor="middle">+ Callbacks Ruptures (Debut/Fin)</text>
+<rect x="570" y="85" width="195" height="135" fill="#f1f5f9" stroke="#64748b" stroke-width="2" rx="8"/>
+<text x="667" y="114" font-family="Arial" font-size="12" font-weight="bold" fill="#0f172a" text-anchor="middle">Cumuls &amp; Audit</text>
+<text x="667" y="142" font-family="Arial" font-size="11" fill="#334155" text-anchor="middle">- Sous-totaux par niveau</text>
+<text x="667" y="166" font-family="Arial" font-size="11" fill="#334155" text-anchor="middle">- Journal DSOTRT / OBJ_TRT</text>
+<text x="667" y="190" font-family="Arial" font-size="11" fill="#334155" text-anchor="middle">- Rejets .bad / .err</text>
+</svg>
