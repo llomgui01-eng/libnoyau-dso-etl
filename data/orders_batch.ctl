@@ -1,0 +1,18 @@
+LOAD DATA
+INFILE 'data/orders_batch.dat'
+BADFILE 'data/orders_batch.bad'
+DISCARDFILE 'data/orders_batch.dis'
+REPLACE
+INTO TABLE ORDERS_TGT
+WHEN STATUS_CODE == 'OPEN'
+FIELDS TERMINATED BY ";"
+(
+  ORDER_ID,
+  REGION_CODE,
+  CUST_ID,
+  SEGMENT,
+  NET_AMOUNT,
+  TAX_AMOUNT,
+  GROSS_TOTAL,
+  STATUS_CODE
+)

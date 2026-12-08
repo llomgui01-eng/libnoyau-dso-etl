@@ -1816,7 +1816,7 @@ suite:
 			/* On supprimpe alors la partie n°='X' de la chaine, pour ne    */
 			/* laisser que le n° de node.									*/
 			pb	=	px+ strlen(tbnode[indice]->ValTst) + 3;
-			sprintf(instruc, "%s%s", instruc, pb);
+			strcat(instruc, pb);
 			/* Si valtst possède une référence :Lect#column, on renseigne la*/
 			/* 2nde structure UTI_TYPO:										*/
 			if (pb = strchr(tbnode[indice]->ValTst, '#')){
@@ -2107,8 +2107,12 @@ DLLSO	int UtiSQLLoader(DSO_xGen   *pGen, char     *ficctl, char *user, char *pas
 			/* récupérer INFILE:											*/
 			pc+=strlen("INFILE");
 			pc = strchr(pc, '\'');
-			pc++;
 			if (!pc){
+				DSO_Erreur(pGen, "Erreur CTL line:%d apostrophe manquante\n", line);
+				return KO;
+			}
+			pc++;
+			if (0){
 				DSO_Erreur(
 					pGen,
 					"Erreur CTL line:%d \' manquante\n",
@@ -2134,8 +2138,12 @@ DLLSO	int UtiSQLLoader(DSO_xGen   *pGen, char     *ficctl, char *user, char *pas
 			/* récupérer BADFILE:											*/
 			pc+=strlen("BADFILE");
 			pc = strchr(pc, '\'');
-			pc++;
 			if (!pc){
+				DSO_Erreur(pGen, "Erreur CTL line:%d apostrophe manquante\n", line);
+				return KO;
+			}
+			pc++;
+			if (0){
 				DSO_Erreur(
 					pGen,
 					"Erreur CTL line:%d \' manquante\n",
@@ -2161,8 +2169,12 @@ DLLSO	int UtiSQLLoader(DSO_xGen   *pGen, char     *ficctl, char *user, char *pas
 			/* récupérer DISCARDFILE:										*/
 			pc+=strlen("DISCARDFILE");
 			pc = strchr(pc, '\'');
-			pc++;
 			if (!pc){
+				DSO_Erreur(pGen, "Erreur CTL line:%d apostrophe manquante\n", line);
+				return KO;
+			}
+			pc++;
+			if (0){
 				DSO_Erreur(
 					pGen,
 					"Erreur CTL line:%d \' manquante\n",
@@ -15253,10 +15265,10 @@ char *XAll_TrimALL(char *st, char *tosup, char *open_litteral, char *clos_litter
 	va_start (Marker, clos_litteral);
 	k	=	va_arg(Marker, int);
 
-	ci	=	va_arg(Marker, char);
+	ci	=	va_arg(Marker, int);
 	while (j < k){
 		keep[j++] = ci;
-		ci	=	va_arg(Marker, char );
+		ci	=	va_arg(Marker, int);
 	}
 	va_end   (Marker);
 	keep[k] = '\0';
