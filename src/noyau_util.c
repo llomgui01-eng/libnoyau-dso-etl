@@ -1314,7 +1314,7 @@ in:
 		pc2 = strchr(pc2+1, ')');
 		pc2++;
 		strcpy(tmp, pc2);
-		sprintf(instruc, "%s%s)%s", instruc, sousel, tmp);
+		sprintf(instruc + strlen(instruc), "%s)%s", sousel, tmp);
 	}
 
 goto in;
@@ -1895,7 +1895,7 @@ suite:
 			/* Remplacer la chaîne "(i)" par le n° de node:                 */
 			sprintf(tmp, "%0.2d", nbnode);
 			*pc1	=	'\0';
-			sprintf(instruc, "%s%s%s", instruc, tmp, pc2+1);
+			sprintf(instruc + strlen(instruc), "%s%s", tmp, pc2+1);
 			/* incrémenter le nombre de nodes:								*/
 			nbnode++;
 		}else if ((pop	=	strstr(syntagme, "OR")) && ((*(pop+3)=='(') || (strchr("0123456789", *(pop+3))))){
@@ -1941,7 +1941,7 @@ suite:
 				/* On a XXorYY... donc pas de parenthèses:					*/
 				*pc1 = '\0';
 			}
-			sprintf(instruc, "%s%0.2d%s%s", instruc, nbnode, pop+IDSIZE+2, pc2+1);
+			sprintf(instruc + strlen(instruc), "%0.2d%s%s", nbnode, pop+IDSIZE+2, pc2+1);
 			/* Renseigner le type d'opération liant les 2 operandes:		*/
 			strcpy(tbnode[nbnode]->op, "OR");
 			nbnode++;
@@ -1974,7 +1974,7 @@ suite:
 				/* On a XXandYY... donc pas de parenthèses:					*/
 				*pc1 = '\0';
 			}
-			sprintf(instruc, "%s%0.2d%s%s", instruc, nbnode, pop+3+IDSIZE, pc2+1);
+			sprintf(instruc + strlen(instruc), "%0.2d%s%s", nbnode, pop+3+IDSIZE, pc2+1);
 			/* Renseigner le type d'opération liant les 2 operandes:		*/
 			strcpy(tbnode[nbnode]->op, "AND");
 			nbnode++;
@@ -2031,7 +2031,7 @@ suite:
 			/* de "confort" qui encadre l'identifiant 001 et on a 2 niveaux	*/
 			/* en "trop" qui encadrent l'identifiant 002.					*/
 			*pc1 = '\0';
-			sprintf(instruc, "%s%s%s", instruc, px, pc2+i1);
+			sprintf(instruc + strlen(instruc), "%s%s", px, pc2+i1);
 		}
 		if (strlen(instruc) == 2){
 			racine  =       tbnode[nbnode-1];
@@ -7809,7 +7809,7 @@ DLLSO	int	UtiLectSortFic
 	/* Génération et ouverure du fichier de sortie:							*/
 	/* -------------------------------------------------------------------- */
 	sprintf(OutFic, "%s%s", OutRep, FicOut);
-	outfic	=	(FILE *)fopen(OutFic, "wc");
+	outfic	=	(FILE *)fopen(OutFic, "wb");
 	if (!outfic){
 		DSO_Erreur(
 			pGen,
@@ -7935,7 +7935,6 @@ DLLSO	int	UtiLectSortFic
 	Retour	=	WriteWalkUp(newnd, ftmp, avl, outfic);		
 	DSO_Trace(pGen, 3,"Tri du fichier ok...\n");
 	fclose(ftmp);
-	fclose(f1->Handle->hFichier);
 	fclose(outfic);
 	free(newnd);
 	free(avl->tbpos);
@@ -9444,7 +9443,7 @@ int ComputeRupt(UTI_LECT    *l, short evnS)
 /****************************************************************************/
 char *GenLectName(DSO_xGen *pGen, char *prefix)
 {
-	sprintf(prefix, "%s%0.2ld", prefix, pGen->nlect);
+	sprintf(prefix + strlen(prefix), "%0.2ld", pGen->nlect);
 	return prefix;
 }
 /****************************************************************************/
