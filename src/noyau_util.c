@@ -10976,7 +10976,7 @@ DLLSO	UTI_SYNC *SyncCreateByName (int nsrc, int nchp, int nevt, UTI_EVNT* tbev,.
 				return NULL;
 			}
 			tbev[l].lsflag[s].est		= (int *)calloc(1, sizeof(int));
-			*((int *)(tbev[l].lsflag[s].est)) = si->poslect;
+			*((int *)(tbev[l].lsflag[s].est)) = si->SyncOrder;
 
 			/* Recherche d'une source par son nom:								*/
 			si	=	GetRWStruct(lref->pGen, (char *)tbev[l].lsflag[s].avec);
@@ -10989,7 +10989,7 @@ DLLSO	UTI_SYNC *SyncCreateByName (int nsrc, int nchp, int nevt, UTI_EVNT* tbev,.
 				return NULL;
 			}
 			tbev[l].lsflag[s].avec		= (int *)calloc(1, sizeof(int));
-			*((int *)(tbev[l].lsflag[s].avec)) = si->poslect;
+			*((int *)(tbev[l].lsflag[s].avec)) = si->SyncOrder;
 		}
 	}
 	
