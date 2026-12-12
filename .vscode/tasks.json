@@ -1,12 +1,11 @@
 {
-  "version": "2.0.0",
-  "tasks": [
-    {
-      "label": "Build DSO & Test",
-      "type": "shell",
-      "command": "make build/test_dso",
-      "group": { "kind": "build", "isDefault": true },
-      "problemMatcher": ["$gcc"]
-    }
-  ]
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build LibNoyau + Tests",
+            "type": "shell",
+            "command": "make && gcc -g -O0 -Isrc -I/opt/oracle/instantclient_21_15/sdk/include tests/test_composite_etl.c -Lbuild -lnoyau -Wl,-rpath,'$ORIGIN' -o build/test_composite_etl",
+            "group": { "kind": "build", "isDefault": true }
+        }
+    ]
 }
