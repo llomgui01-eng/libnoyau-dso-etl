@@ -431,13 +431,18 @@ DLLSO	SCur *NewCursor(
 	strcpy(pCur->instance, base);
 	/* Allocation du curseur:												*/
 	EXEC SQL WHENEVER SQLERROR DO sqlerror(pGen, "Erreur NewCursor", pCur->ctx);
-	EXEC SQL CONTEXT ALLOCATE :ctx;
+	pCur->refgen = pGen;
+	sql_context sh = pLect->refctx;
+	if (!sh && GetParm(pGen, "oramod") && strcmp(GetParm(pGen, "oramod"), "SHARE") == 0) {
+		for (int k = 0; k < MAXCON; k++) {
+			if (pGen->Curs[k] && strcmp(pGen->Curs[k]->username, user) == 0 && strcmp(pGen->Curs[k]->instance, base) == 0) {
+				sh = pGen->Curs[k]->ctx; break;
+			}
+		}
+	}
+	if (sh != NULL) { ctx = sh; pCur->ctx = ctx; } else { EXEC SQL CONTEXT ALLOCATE :ctx; pCur->ctx = ctx; if (pGen->codret == KO) return NULL; if (oracle_connect(pCur) != OK) return NULL; }
 
-	pCur->ctx = ctx;
-	if (pGen->codret == KO) return NULL;
-	pCur->refgen	=	pGen;
 	/* Connection:															*/
-    if (oracle_connect(pCur) != OK) return NULL;
 	/* Cripter la chaîne de connection: "*****"								*/
 	Encrypt(pCur->password);
 	/* Allocation des descripteurs de Select et de Binds:					*/
@@ -1266,11 +1271,13 @@ DLLSO	int DeleteCursor(DSO_xGen *pGen, int cnx)
 			sqlclu(pc->bind_dp);
 			sqlclu(pc->select_dp);
 			/* Fermeture du curseur:										*/
-			CloseCursor(pc, TRUE, TRUE);
+			int nr = 0; for (int k = 0; k < MAXCON; k++) if (k != cnx && pGen->Curs[k] && pGen->Curs[k]->ctx == pc->ctx) nr++;
+			CloseCursor(pc, (nr == 0) ? TRUE : FALSE, TRUE);
 		}
 		/* Libération du contexte associé au curseur:						*/
 		ctx = pc->ctx;
-		EXEC SQL CONTEXT FREE :ctx;
+		int nr2 = 0; for (int k = 0; k < MAXCON; k++) if (k != cnx && pGen->Curs[k] && pGen->Curs[k]->ctx == ctx) nr2++;
+		if (nr2 == 0) { EXEC SQL CONTEXT FREE :ctx; }
 
 		/* Libérer le Statement SQL qui maintenant est dynamique sur le TAS:*/
 		if (pc->DynStmt){
