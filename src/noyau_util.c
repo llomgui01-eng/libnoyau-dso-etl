@@ -1277,9 +1277,9 @@ in:
 	for (i = 0; i < ncst; i++){
 		sprintf(tmp1, format, Elt[i]);
 		if (i < ncst-1){
-			sprintf(tmp, "%s UNION ", tmp1);
+			snprintf(tmp, sizeof(tmp), "%s UNION ", tmp1);
 		}else{
-			sprintf(tmp, "%s>>,", tmp1);
+			snprintf(tmp, sizeof(tmp), "%s>>,", tmp1);
 		}
 		strcat(sousel, tmp);
 	}
@@ -1520,7 +1520,7 @@ suite:
 				if (!avlexists){
 					/* Si l'AVL n'existe pas la requête et la connexion et	*/
 					/* selection sont utiles, sion pas.						*/
-					sprintf(tmp, "%0.2d", pGen->nlect);
+					sprintf(tmp, "%02d", pGen->nlect);
 					strcat(AVLId, tmp);
 
 					Retour = UtiLectCreateAVLReq(
@@ -1668,7 +1668,7 @@ suite:
 					/* être reconnu par la suite de l'algorythme.			*/
 					finavl	=	pc;
 					strcpy(debavl+IDSIZE, finavl+1);
-					sprintf(tmp, "%0.2d", nbnode-1);
+					sprintf(tmp, "%02d", nbnode-1);
 					strncpy(debavl, tmp, IDSIZE);
 					ndc->TypPos		=	FIELDSLISTS;
 					ndc->Operator	=	(char)((neg) ? '!' : '=');
@@ -1893,7 +1893,7 @@ suite:
 				tbnode[nbnode]->PosTst	=	atoi(tmp);
 			}
 			/* Remplacer la chaîne "(i)" par le n° de node:                 */
-			sprintf(tmp, "%0.2d", nbnode);
+			sprintf(tmp, "%02d", nbnode);
 			*pc1	=	'\0';
 			sprintf(instruc + strlen(instruc), "%s%s", tmp, pc2+1);
 			/* incrémenter le nombre de nodes:								*/
@@ -1941,7 +1941,7 @@ suite:
 				/* On a XXorYY... donc pas de parenthèses:					*/
 				*pc1 = '\0';
 			}
-			sprintf(instruc + strlen(instruc), "%0.2d%s%s", nbnode, pop+IDSIZE+2, pc2+1);
+			sprintf(instruc + strlen(instruc), "%02d%s%s", nbnode, pop+IDSIZE+2, pc2+1);
 			/* Renseigner le type d'opération liant les 2 operandes:		*/
 			strcpy(tbnode[nbnode]->op, "OR");
 			nbnode++;
@@ -1974,7 +1974,7 @@ suite:
 				/* On a XXandYY... donc pas de parenthèses:					*/
 				*pc1 = '\0';
 			}
-			sprintf(instruc + strlen(instruc), "%0.2d%s%s", nbnode, pop+3+IDSIZE, pc2+1);
+			sprintf(instruc + strlen(instruc), "%02d%s%s", nbnode, pop+3+IDSIZE, pc2+1);
 			/* Renseigner le type d'opération liant les 2 operandes:		*/
 			strcpy(tbnode[nbnode]->op, "AND");
 			nbnode++;
@@ -2356,7 +2356,7 @@ DLLSO	int UtiSQLLoader(DSO_xGen   *pGen, char     *ficctl, char *user, char *pas
 				/* A la sortie de la boucle, on a composé une partie de la	*/
 				/* requete: "INSERT INTO table(col1,col2..) VALUES("		*/
 				/* il ne nous reste plus qu'à ajouter des :FicDatCTL#col1,..*/
-				sprintf(stpos2, "CTL%0.2d", nbwhen);
+				sprintf(stpos2, "CTL%02d", nbwhen);
 				for (j = 0; j < nbchp; j++){
 					if (!strstr(FmLi[j].Name, "filler")){
 						/* Recherche d'une éventuelle expresion SQL:		*/
@@ -2440,7 +2440,7 @@ DLLSO	int UtiSQLLoader(DSO_xGen   *pGen, char     *ficctl, char *user, char *pas
 				/* l1->LWarnErr          =       WARNON;					*/
 				
 				/* Creation de la structure d'ECRITURE:						*/
-				sprintf(stpos2, "RqWri%0.2d", nbwhen);
+				sprintf(stpos2, "RqWri%02d", nbwhen);
 				Retour = UtiWriteCreateFAuto(
 					user, passwd, base,
 					&wi, pGen,
@@ -2550,7 +2550,7 @@ DLLSO	int UtiSQLLoader(DSO_xGen   *pGen, char     *ficctl, char *user, char *pas
 						/* pos1 courant, on génère un nom de filler (pour	*/
 						/* l'instant, on se sert de stpos2 comme chaîne a	*/
 						/* la place d'une chaîne dédiée).					*/
-						sprintf(stpos2, "filler%0.2d", nbchp);
+						sprintf(stpos2, "filler%02d", nbchp);
 						/* On crée le champ de début (enfin intercallaire):	*/
 						/* Remarque: pour l'instant les champs qui sont		*/
 						/* dans la clause WHEN(...) doivent être ordonnés	*/
@@ -2588,7 +2588,7 @@ DLLSO	int UtiSQLLoader(DSO_xGen   *pGen, char     *ficctl, char *user, char *pas
 					if (pos1 > pos2 + 1){
 						for (t = pos2 + 1; t < pos1; t++){
 							/* Créer un filler n° t:						*/
-							sprintf(stpos2, "filler%0.2d", nbchp);
+							sprintf(stpos2, "filler%02d", nbchp);
 							/* Comme ce sont des champs avec séparateurs,	*/
 							/* on doit dimensionner ceux ci suffisament		*/
 							/* grands, puisque l'on ne connait pas leur		*/
@@ -3617,7 +3617,7 @@ DLLSO	int TailHead(UTI_LECT *to, int evnS)
 	char	datrre[8+1];
 	char	hetrre[4+1];
 	char	*pc;
-	char	tampon[STBIG];
+	static char	tampon[STBIG];
 	
 	/* CallBack de base:													*/
 	Retour = StdWhen(to, evnS, 0);
@@ -4436,7 +4436,7 @@ DLLSO	int DSO_Trace(DSO_xGen *pGen, short level, char* format,...)
 	memset(fmt, 0, sizeof(fmt));
 	/* Imprimer: l'heure/date message:											*/
 	#ifdef PRINT_HEURE
-		sprintf(fmt, "%s", SysGetTime("%0.2dH %0.2dmn %0.2dsec"));
+		sprintf(fmt, "%s", SysGetTime("%02dH %02dmn %02dsec"));
 	#endif
 	/* tabulations pour le niveau d'imbrication des traces:						*/
 	for (i=0; i<level; i++){
@@ -4661,7 +4661,7 @@ char *SysGetDateTime()
 	time(&temps);
 	tm1 = localtime(&temps);
 	
-	sprintf(sysdate, "%0.4d/%0.2d/%0.2d %0.2dH %0.2dmn %0.2dsec",
+	sprintf(sysdate, "%04d/%02d/%02d %02dH %02dmn %02dsec",
 		tm1->tm_year+1900,
 		tm1->tm_mon+1,
 		tm1->tm_mday,
@@ -4886,7 +4886,7 @@ DLLSO	short   UtiLectCreateFAuto(
 	}else{
 		/* Nom par défaut de structure de lecture: ReqnamXX ou XX est le n°	*/
 		/* incrémental de connection du CURSEUR correspondant:				*/
-		sprintf((*t)->ReqName, "SQLRead%0.2d", (*t)->cnx);
+		sprintf((*t)->ReqName, "SQLRead%02d", (*t)->cnx);
 	}
 	pGen->nbcnx++;
 	/* Recherche emplacement libre dans le tableau de l'ensemble des sources*/
@@ -4991,7 +4991,7 @@ DLLSO	short   UtiWriteCreateFAuto(
 	}else{
 		/* Nom par défaut de la structure de lecture: ReqnamXX ou XX est n°	*/
 		/* incrémental de connection du CURSEUR correspondant:				*/
-		sprintf((*t)->ReqName, "SQLWrite%0.2d", (*t)->cnx);
+		sprintf((*t)->ReqName, "SQLWrite%02d", (*t)->cnx);
 	}
 	pGen->nbcnx++;
 	/* Recherche emplacement libre dans le tableau de l'ensemble des sources*/
@@ -5081,7 +5081,7 @@ DLLSO	int UtiCreateRequ(
 	}else{
 		/* Nom par défaut de la structure de lecture: ReqnamXX ou XX est n°	*/
 		/* incrémental de connection du CURSEUR correspondant:				*/
-		sprintf((*t)->ReqName, "SQLWr2%0.2d", (*t)->cnx);
+		sprintf((*t)->ReqName, "SQLWr2%02d", (*t)->cnx);
 	}
 	pGen->nbcnx++;
 	/* Recherche l'emplacement libre dans tableau de l'ensemble des sources	*/
@@ -5262,7 +5262,7 @@ DLLSO	short UtiLectCreateMem(
 	}else{
 		/* Nom par défaut de structure de lecture: ReqnamXX ou XX est le n°	*/
 		/* incrémental de connection du CURSEUR correspondant:				*/
-		sprintf((*t)->ReqName, "MEMRead2%0.2d", (*t)->poslect);
+		sprintf((*t)->ReqName, "MEMRead2%02d", (*t)->poslect);
 	}
 	pGen->nlect++;
 	DSO_Trace(
@@ -5407,7 +5407,7 @@ DLLSO	short UtiLectCreateFic(
 	}else{
 		/* Nom par défaut de structure de lecture: ReqnamXX ou XX est le n°	*/
 		/* incrémental de connection du CURSEUR correspondant:				*/
-		sprintf((*t)->ReqName, "FICRead2%0.2d", (*t)->poslect);
+		sprintf((*t)->ReqName, "FICRead2%02d", (*t)->poslect);
 	}
 	pGen->nlect++;
 	DSO_Trace(
@@ -5648,7 +5648,7 @@ DLLSO	int	UtiLectCreateListReq
 		/* ---------------------------------------------------------------- */
 		/* Nom par défaut de la structure de lecture: ReqnamXX ou XX est n°	*/
 		/* incrémental de connection du CURSEUR correspondant:				*/
-		sprintf((*t)->ReqName, "LISTRead%0.2d", (*t)->cnx);
+		sprintf((*t)->ReqName, "LISTRead%02d", (*t)->cnx);
 	}
 	/* -------------------------------------------------------------------- */
 	if (isavl){
@@ -5895,7 +5895,7 @@ DLLSO	int   UtiLectCreateListFic(
 	}else{
 		/* Nom par défaut de structure de lecture: ReqnamXX ou XX est le n°	*/
 		/* incrémental de connection du CURSEUR correspondant:				*/
-		sprintf((*t)->ReqName, "LISTRead%0.2d", (*t)->cnx);
+		sprintf((*t)->ReqName, "LISTRead%02d", (*t)->cnx);
 	}
 	/* Recherche emplacement libre dans tableau d'ensemble des sources:		*/
 	for (i = 0; i < MAX_LECT; i++){
@@ -9178,7 +9178,7 @@ DLLSO	int UtiLectInitRupt2(
 					(UTI_TYPO *)(&l->FmtI[l->NfmtI+i]),
 					LectName) == KO) return KO;
 
-			sprintf(l->FmtI[l->NfmtI+i].Name, "TOT%0.2d%s", i, pc);
+			sprintf(l->FmtI[l->NfmtI+i].Name, "TOT%02d%s", i, pc);
 			i++;
 		}else{
 			DSO_Erreur(
@@ -9904,7 +9904,7 @@ DLLSO	short StdPrinInt(UTI_LECT *l, FILE *ficout, short chp)
 		/* formatage par défaut:		*/
 		sprintf(format, "%cd%s", '%', FmtO[chp].Sep);
 	}else{
-		/* Fabrication de la chaîne de formatage: %0.2d |						*/
+		/* Fabrication de la chaîne de formatage: %02d |						*/
 		sprintf(format, "%c%d.%dd%s", '%', FmtO[chp].Leng, FmtO[chp].Prec, FmtO[chp].Sep);
 	}
 	/* Ecriture dans le fichier de sortie:									*/
@@ -9929,7 +9929,7 @@ DLLSO	short StdPrinLong(UTI_LECT *l, FILE *ficout, short chp)
 		/* formatage par défaut:		*/
 		sprintf(format, "%cld%s", '%', FmtO[chp].Sep);
 	}else{
-		/* Fabrication de la chaîne de formatage: %0.2d |						*/
+		/* Fabrication de la chaîne de formatage: %02d |						*/
 		sprintf(format, "%c%d.%dld%s", '%', FmtO[chp].Leng, FmtO[chp].Prec, FmtO[chp].Sep);
 	}
 	/* Ecriture dans le fichier de sortie:                          */
@@ -14930,7 +14930,7 @@ DLLSO	int DSO_Message(DSO_xGen *pGen, short level, char* format,...)
 	#ifdef PRINT_HEURE
 		/* Le niveau de trace doit être supérieur ou égal à 0					*/
 	if (level > 0){
-		sprintf(fmt, "%s", SysGetTime("%0.2dH %0.2dmn %0.2dsec"));
+		sprintf(fmt, "%s", SysGetTime("%02dH %02dmn %02dsec"));
 	}
 	#endif
 	/* tabulations pour le niveau d'imbrication des traces:						*/
@@ -15649,7 +15649,7 @@ DLLSO	short UtiWriteCreateFic(
 	}else{
 		/* Nom par défaut de structure de lecture: ReqnamXX ou XX est le n°	*/
 		/* incrémental de connection du CURSEUR correspondant:				*/
-		sprintf((*t)->ReqName, "FICWrite%0.2d", (*t)->poslect);
+		sprintf((*t)->ReqName, "FICWrite%02d", (*t)->poslect);
 	}
 	pGen->nlect++;
 	DSO_Trace(
@@ -15721,7 +15721,7 @@ DLLSO	int	UtiLectCreateAVLReq
 	}else{
 		/* Nom par défaut de la structure de lecture: ReqnamXX ou XX est le n°	*/
 		/* incrémental de connection du CURSEUR correspondant:					*/
-		sprintf((*t)->ReqName, "LISTRead%0.2d", (*t)->cnx);
+		sprintf((*t)->ReqName, "LISTRead%02d", (*t)->cnx);
 	}
 	/* Recherche emplacement libre dans tableau d'ensemble des sources:		*/
 	for (i = 0; i < MAX_LECT; i++){
@@ -15889,7 +15889,7 @@ DLLSO	int	UtiLectCreatAVLOnly
 		/* ---------------------------------------------------------------- */
 		/* Nom par défaut de la structure de lecture: ReqnamXX ou XX est n°	*/
 		/* incrémental de connection du CURSEUR correspondant:				*/
-		sprintf((*t)->ReqName, "DummyRead%0.2d", (*t)->cnx);
+		sprintf((*t)->ReqName, "DummyRead%02d", (*t)->cnx);
 	}
 	/* -------------------------------------------------------------------- */
 	/* Chargement par une requête ou une table (ce qui revient au même) d'un*/
@@ -16299,11 +16299,11 @@ DLLSO	int UtiLectInitRupt3(
 			}
 			/* Composition du nom de la bind utilisable dans les requêtes:	*/
 			if (nadd){
-				sprintf(l->FmtI[l->NfmtI+i].Name, "%s%0.2d%s", strop, niveau[l->NevtAuto], pc);
+				sprintf(l->FmtI[l->NfmtI+i].Name, "%s%02d%s", strop, niveau[l->NevtAuto], pc);
 			}else{
 				if (!stricmp(strop, "TOT")){
 					/* TOTAL géré en "manuel":								*/
-					sprintf(l->FmtI[l->NfmtI+i].Name, "%s%0.2d%s", strop, i, pc);
+					sprintf(l->FmtI[l->NfmtI+i].Name, "%s%02d%s", strop, i, pc);
 				}else{
 					/* TOTAL géré en "auto":								*/
 					sprintf(l->FmtI[l->NfmtI+i].Name, "%s%s", strop, pc);
@@ -17000,7 +17000,7 @@ short LoadTAS2(int *tbval, DSO_xGen *pGen)
 		/* Retour  =       AVLInsert2(&racine, leaf);*/
 		if (Retour != KO){
 			if (i % 100 == 0){
-				fprintf(stdout, "\r%0.6d\tRot=%0.6d\tPerm=%0.6d", i, NRotOp, NPerOp);
+				fprintf(stdout, "\r%06d\tRot=%06d\tPerm=%06d", i, NRotOp, NPerOp);
 			}
 			i++;
 		}else{
@@ -17019,7 +17019,7 @@ short LoadTAS2(int *tbval, DSO_xGen *pGen)
 	UTI_EndTaskName(pGen, "Création TAS(tri)");
 	fprintf(
 		stdout,
-		"\nNbDbls=%0.6d.NRotat=%0.6d.NPermu=%0.6d.NbCles=%0.6d",
+		"\nNbDbls=%06d.NRotat=%06d.NPermu=%06d.NbCles=%06d",
 		NbDbls, NRotat, NPermu, NbCles
 	);
 	UTI_BeginTask(pGen, "Parcour", 2);
@@ -17741,7 +17741,7 @@ DLLSO	int	UtiLectCreateAVLAdd
 	}else{
 		/* Nom par défaut de la structure de lecture: ReqnamXX ou XX est le n°	*/
 		/* incrémental de connection du CURSEUR correspondant:					*/
-		sprintf((*t)->ReqName, "LISTRead%0.2d", (*t)->cnx);
+		sprintf((*t)->ReqName, "LISTRead%02d", (*t)->cnx);
 	}
 	/* Recherche emplacement libre dans tableau d'ensemble des sources:		*/
 	for (i = 0; i < MAX_LECT; i++){
