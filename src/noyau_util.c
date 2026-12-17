@@ -3855,7 +3855,7 @@ DLLSO	int GenWHENClause(DSO_xGen *pGen, char *whenfic)
 				/* a effectuer:												*/
 				pc	=	strchr(tampon, '=');
 				if (!pc){
-					/*Stt_Erreur*/
+					/*DSO_Erreur*/
 					fclose(Wf);
 					return KO;
 				}else{
@@ -3866,7 +3866,7 @@ DLLSO	int GenWHENClause(DSO_xGen *pGen, char *whenfic)
 					/* connexion il faudra exécuter le SQLstmt.				*/
 					pc2=strchr(pc, '=');
 					if (!pc2){
-						/*Stt_Erreur*/
+						/*DSO_Erreur*/
 						fclose(Wf);
 						return KO;
 					}else{
