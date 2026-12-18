@@ -1,0 +1,1370 @@
+#include <sqlca.h>
+#include <sqlda.h>
+#include "NoyTst.h"
+#include "moteur.h"
+
+DSO_xGen	Gen;
+
+/* Contexte GLOBAL pour PRO*C conventionnel	*/
+extern sql_context		GENCTX;
+EXEC SQL CONTEXT USE :GENCTX;
+
+
+//////////////////////////////////////////////////////////////////////////////
+short	CallBackX(UTI_LECT *pTLect, short evnS, long j)
+{
+	// On a pas trouvé la clé dans l'arbre: on fait ce que l'on veut:
+	return YES; // ne pas filtrer
+}
+//////////////////////////////////////////////////////////////////////////////
+//////////////////////////////////////////////////////////////////////////////
+// Liste des variables fonctionnelles présentes dans le schéma de paramétrage
+// en comparaison des pseudo-colonnes déjà traitées:
+//	ID_FONCT	LB_FONCT
+//	73	Chaîne								<=>		CHAINE
+//	74	Date de Maturité					<=>		DTMATURI (dt_ech)
+//	75	Date de Premier Amortissement		<=>		DT1ERAMO
+//	76	In fine / amortissable				<=>		"lien indirect" (1er amo, dt_ech)
+//	77	Index								<=>		TODO (index de la composante CDL)
+//                                                  ---------------------------------
+//	78	Index clientèle						<=>		INDEX_CLI
+//	79	Nature d'engagement					<=>		NATENGOR
+//	80	Périodicité de révision de taux		<=>		PERIOREVIS
+//	81	Segmentation clientèle				<=>		SEGMTCLI
+//	82	TF/TV								<=>		"lien indirect." (type de taux TF/TV) NATTAUX ?
+//                                                  "nature de taux"
+//	83	Type de compte						<=>		TYPCOMPTE
+//	84	Type de taux						<=>		TYPETAUX
+//
+//  Variable fonctionnelle connexes et absentes du modèle
+//  =====================================================
+//1:Date de référence: notion fonctionnelle complexe qui se traduit
+//  -----------------
+//  par plusieurs notions fonctionnelles élémentaires:
+//  - date de décision
+//  - segmentation de marché
+//  - date d'ouverture pour les 
+//  - type de compte
+//  - à la création du contrat
+//  - date de prochaine révision.
+//
+// Il semble aussi qu'il manque la notion:
+//2:Courbe de péréquation
+//  ---------------------
+//
+//3:durée: fonctionnelle composite
+//  ------------------------------
+//  date de maturité (DT_ECH) - date de consolidation (quand tout le K est utilisé)
+//  => comment définir la date de consolidation: cela correspond à un évènement
+//  de type 17	CSD	Consolidation   dans la table ref_typ_evt
+//
+// TODO:
+// ====
+//
+// les fonctionnelles suivantes utilisent toutes la même recherche/chargement
+// de TCI_PER.
+// Au lieu de charger X fois tci_per pour déduire la valeur de ces fonctionnelles
+// on peut très bien prendre la dernière fonctionnelle dans l'ORDRE du SELECT
+// et ainsi transposer les valeurs pour toutes les fonctionnelles qui sont
+// remplies sur le même modèle: ce sera plus rapide (mutualiser les RG)
+//
+// On peut le faire pour:
+// - TYPETAUX		(1er du SELECT)
+// - NATTAUX		(2nd du SELECT)
+// - DT1ERAMO		(3e du SELECT mais select différent sur tci_per)
+// - INDEX_CLI		(dernier du SELECT, c'est donc lui qui peut prendre la main en RG)
+
+
+//////////////////////////////////////////////////////////////////////////////////
+// Renseignement du champ DATMAT avec la colonne "réelle" DT_ECH				//
+// consolidation (issue de EVT_DIV, type 17).									//
+//////////////////////////////////////////////////////////////////////////////////
+short RG_DATMAT(struct LECT *l, short evS, long j)
+{
+	ContMOT		*curcont;
+	DSO_xGen	*pGen;
+
+	// Récupérer structure fonctionnelle courante tci_cont (debug)
+	curcont		=	(ContMOT *)l->Data[j];
+	pGen		=	l->pGen;
+
+	// Transférer la valeur de DT_ECH dans DATMAT.
+	if (curcont->DT_ECH){
+		strcpy(curcont->DATMAT, curcont->DT_ECH);
+	}
+	return OK;
+}
+//////////////////////////////////////////////////////////////////////////////////
+// Renseignement du champ DUREE, fonction des dates de maturité et de			//
+// consolidation (issue de EVT_DIV, type 17).									//
+//////////////////////////////////////////////////////////////////////////////////
+short RG_MDUREE(struct LECT *l, short evS, long j)
+{
+	NODE		*newnd;
+	EvtDiv		*evtdfound;
+	UTI_LECT	*evtdivs;
+	ContMOT		*curcont;
+	DSO_xGen	*pGen;
+	char		tampon[STBIG];
+	short		Retour;
+	long		type = 17;	// consolidation
+
+	// Récupérer structure fonctionnelle courante tci_cont (debug)
+	curcont		=	(ContMOT *)l->Data[j];
+	pGen		=	l->pGen;
+
+	// Il faut charger les evt_div du compte:
+	sprintf(tampon, RqSelEdiv, curcont->DATMAT, *curcont->ID_SRC, (long)(*curcont->ID_CONT), (long)type);
+	Retour =
+		UtiLectCreateListReq(
+			pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+			&evtdivs, pGen,
+			tampon,
+			"TREE_EDIV", AVL, "ID_SRC", "ID_CONT", "TYP_EVT", NULL
+	);
+	if (Retour != OK){
+		// TODO: Traitement erreur
+		return KO;
+	}
+	// Recherche de la période valide:
+	newnd	=	AVLFindO(
+		evtdivs->avl,
+		"ID_SRC",  curcont->ID_SRC,
+		"ID_CONT", curcont->ID_CONT,
+		"TYP_EVT", &type,
+		NULL);
+
+	if (!newnd){
+		// TODO: Traitement erreur
+		UtiLectDelete(evtdivs);
+		return KO;
+	}
+	if (newnd->lsdata->first){
+		// Récupérer le pointeur de période:
+		evtdfound	=	(EvtDiv *)newnd->lsdata->first->data;
+	}else{
+		// TODO
+		UtiLectDelete(evtdivs);
+		return KO;
+	}
+	// Calcul de la date de consolidation:
+	// puis de la durée avec la date de maturité
+	if ((curcont->DTCONSO) && (evtdfound->DT_EVT_DIV)){
+		// substitution:
+		strcpy(curcont->DTCONSO, evtdfound->DT_EVT_DIV);
+		// Calcul de la différence de la date de maturité
+		// et de consolidation en nombre entier de mois
+		// voir ultérieurement si l'on se sert d'ORACLE
+		// ou bien d'une fonction interne.
+		if ((curcont->DUREE) && (evtdfound->DUREE)){
+			*curcont->DUREE	=	(long )(*evtdfound->DUREE);	// à changer
+		}
+		UtiLectDelete(evtdivs);
+		return OK;
+	}else{
+		// TODO: Traitement erreur
+		UtiLectDelete(evtdivs);
+		return KO;
+	}
+	// se séparer de la liste des périodes du compte (la libérer).
+	Retour = UtiLectDelete(evtdivs);
+	return OK;
+}
+//////////////////////////////////////////////////////////////////////////////////
+// Substitution de l'Index clientèle.											//
+// l'index de clientèle se déduit de la table période, pour laquelle on a un	//
+// champ ID_REF_TX N(4) qui est joint à la table cor_ref_tx.					//
+// Mais attention le ID_SRC n'est pas 3 mais 8.									//
+//////////////////////////////////////////////////////////////////////////////////
+short RG_INDEXC(struct LECT *l, short evS, long j)
+{
+	NODE		*newnd;
+	RefIdxCli	*idxfound;
+	UTI_LECT	*IdxClient, *periodes;
+	ContMOT		*curcont;
+	DSO_xGen	*pGen;
+	char		tampon[STBIG];
+	TciPer		*perifound;
+	short		Retour;
+
+	// Récupérer structure fonctionnelle courante tci_cont (debug)
+	curcont		=	(ContMOT *)l->Data[j];
+	pGen		=	l->pGen;
+	// Récupérer référence index segment de clientèle
+	IdxClient = GetRWStruct(l->pGen, "TREE_INDCLI");
+	if (!IdxClient){
+		// TODO: Traitement erreur
+		return KO;
+	}
+	// Il faut charger les périodes du compte:
+	sprintf(tampon, RqSelPer, (long)(*curcont->ID_CONT), *curcont->ID_SRC);
+	Retour =
+		UtiLectCreateListReq(
+			pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+			&periodes, pGen,
+			tampon,
+			"TREE_PERI", AVL, "ID_CONT", NULL
+	);
+	if (Retour != OK){
+		// TODO: Traitement erreur
+		return KO;
+	}
+	// Recherche de la période valide:
+	newnd	=	AVLFindO(periodes->avl, "ID_CONT", curcont->ID_CONT, NULL);
+	if (!newnd){
+		// TODO: Traitement erreur
+		UtiLectDelete(periodes);
+		return KO;
+	}
+	if (newnd->lsdata->first){
+		// Récupérer le pointeur de période:
+		perifound	=	(TciPer *)newnd->lsdata->first->data;
+	}else{
+		// TODO
+		UtiLectDelete(periodes);
+		return KO;
+	}
+	// Recherche du segment de clientèle correspondant:
+	newnd	=	AVLFindO(
+		IdxClient->avl,
+		"ID_SRC", perifound->ID_SRC,
+		"ID_REF_TX", perifound->ID_REF_TX, NULL
+	);
+	if (!newnd){
+		// TODO: Traitement erreur
+		UtiLectDelete(periodes);
+		return KO;
+	}
+	if (newnd->lsdata->first){
+		// Récupérer le pointeur de période:
+		idxfound	=	(RefIdxCli *)newnd->lsdata->first->data;
+	}else{
+		// TODO
+		UtiLectDelete(periodes);
+		return KO;
+	}
+	if ((curcont->INDEX_CLI) && (idxfound->CD_REF_TX_ORIG)){
+		// substitution:
+		strcpy(curcont->INDEX_CLI, idxfound->CD_REF_TX_ORIG);
+		return OK;
+	}else{
+		// TODO: Traitement erreur
+		UtiLectDelete(periodes);
+		return KO;
+	}
+	// se séparer de la liste des périodes du compte (la libérer).
+	Retour = UtiLectDelete(periodes);
+	if (Retour != OK){
+		// TODO: Traitement erreur
+		UtiLectDelete(periodes);
+		return KO;
+	}
+	return OK;
+}
+//////////////////////////////////////////////////////////////////////////////////
+// Substitution du segment de clientèle.										//
+//////////////////////////////////////////////////////////////////////////////////
+short RG_SEGMTC(struct LECT *l, short evS, long j)
+{
+	NODE		*newnd;
+	RefSegCli	*segfound;
+	UTI_LECT	*SegClient;
+	ContMOT		*curcont;
+	DSO_xGen	*pGen;
+	// Récupérer structure fonctionnelle courante tci_cont (debug)
+	curcont		=	(ContMOT *)l->Data[j];
+	pGen		=	l->pGen;
+	// Récupérer référence index segment de clientèle
+	SegClient = GetRWStruct(l->pGen, "TREE_SEGCLI");
+	if (!SegClient){
+		// TODO: Traitement erreur
+		return KO;
+	}
+	// Recherche du segment de clientèle correspondant:
+	newnd	=	AVLFindO(SegClient->avl,
+		"CD_SEG_CLT", curcont->CD_SEG_CLT, NULL
+	);
+	if (!newnd){
+		// TODO: Traitement erreur
+		return KO;
+	}
+	// Transcoder la valeur cd_seg_clt:
+	if (newnd->lsdata->first){
+		segfound = (RefSegCli *)newnd->lsdata->first->data;
+	}else{
+		// TODO: Traitement erreur
+		return KO;
+	}
+	if ((curcont->CD_SEG_CLT) && (segfound->CD_SEG_CLT_ORIG)){
+		strcpy(curcont->SEGMTCLI, segfound->CD_SEG_CLT_ORIG);
+		return OK;
+	}else{
+		// TODO: Traitement erreur
+		return KO;
+	}
+}
+//////////////////////////////////////////////////////////////////////////////////
+// Substitution de la date 1er AMO.												//
+// Celle-ci est définie comme la date de période venant juste après le passage	//
+// en phase 6 du contrat.														//
+// C'est la 1ère période qui a un DT_PRM_VER à not NULL.						//
+//////////////////////////////////////////////////////////////////////////////////
+short RG_DAT1AM(struct LECT *l, short evS, long j)
+{
+ContMOT		*curcont;
+DSO_xGen	*pGen;
+TciPer		*perifound;
+char		tampon[STBIG];
+short		Retour;
+UTI_LECT	*periodes;
+NODE		*newnd;
+curcont		=	(ContMOT *)l->Data[j];
+pGen		=	l->pGen;
+// Requête d'accès aux périodes pour récupérer la plus ancienne
+// en num_phase 6 et de DT_PRM_VER not NULL
+sprintf(tampon, RqSelAmo, *curcont->ID_SRC, (long)(*curcont->ID_CONT));
+Retour =
+UtiLectCreateListReq(
+pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+&periodes, pGen,
+tampon,
+"TREE_PERI", AVL, "ID_CONT", NULL
+);
+if (Retour != OK){
+// TODO: Traitement erreur
+return KO;
+}
+// Recherche de la période valide:
+newnd	=	AVLFindO(periodes->avl, "ID_CONT", curcont->ID_CONT, NULL);
+if (!newnd){
+// TODO:
+// il arrive que l'on ait des tci_cont (en tout cas en dev)
+// qui sont en phase 6 ou + et qui n'ont pas de période
+// à DT_PRM_VER renseigné !!
+// que faire dans ce cas pour date 1er amor. Doit-on considérer
+// qu'elle est NULLE ??
+return KO;
+}
+if (newnd->lsdata->first){
+perifound = (TciPer *)newnd->lsdata->first->data;
+}else{
+// TODO: idem qu'en est-il de la période et 1er AMO ?
+}
+if ((curcont->DT1ERAMO) && (perifound->DT_PRM_VER)){
+strcpy(curcont->DT1ERAMO, perifound->DT_PRM_VER);
+// Attention: on a retrouvé la date 1er versement
+// de la période: Mais est-ce bien cette date que l'on
+// doit mettre dans 1ERAMO ???
+// La substitution est faite
+}else{
+// TODO:
+return KO;
+}
+return Retour;
+}
+//////////////////////////////////////////////////////////////////////////////////
+// Substitution de la NATURE d'engagement.										//
+//////////////////////////////////////////////////////////////////////////////////
+short RG_NATENG(struct LECT *l, short evS, long j)
+{
+NODE		*newnd;
+NatEng		*natfound;
+UTI_LECT	*NaturesEng;
+ContMOT		*curcont;
+DSO_xGen	*pGen;
+curcont		=	(ContMOT *)l->Data[j];
+pGen		=	l->pGen;
+NaturesEng = GetRWStruct(l->pGen, "TREE_NATENG");
+if (!NaturesEng){
+// TODO: Traitement erreur
+return KO;
+}
+// Recherche de la nature engagement
+newnd	=	AVLFindO(NaturesEng->avl,
+"ID_SRC", curcont->ID_SRC,
+"ID_NAT_ENG", curcont->ID_NAT_ENG, NULL
+);
+if (!newnd){
+// TODO: Traitement erreur
+return KO;
+}
+// Transcoder la valeur Nature engagement:
+if (newnd->lsdata->first){
+natfound = (NatEng *)newnd->lsdata->first->data;
+}else{
+// TODO: Traitement erreur
+return KO;
+}
+if ((curcont->NATENGOR) && (natfound->NAT_ENG_ORIG)){
+strcpy(curcont->NATENGOR, natfound->NAT_ENG_ORIG);
+// La substitution est faite
+}else{
+// TODO:
+return KO;
+}
+return OK;
+}
+//////////////////////////////////////////////////////////////////////////////////
+// CallBack du type de taux. Comme on récupère le type de taux de la table		//
+// période (colonne NAT_TX), et que l'on ne va pas charger toutes les périodes	//
+// de tous les comptes, on charge l'index des périodes du compte.				//
+// l'indexation doit se faire sur le ID_CONT et sur la							//
+// Remarque: pour les fichiers, comme on ne traite qu'une ligne dans le buffer	//
+// le paramètre j est toujours à 0. Par contre lors des requêtes par tableau,	//
+// j est le n° de ligne courant, car le champ Curline n'est pas encore			//
+// renseigné.																	//
+//////////////////////////////////////////////////////////////////////////////////
+short RG_NATTAU(struct LECT *l, short evS, long j)
+{
+NODE		*newnd;
+TciPer		*perifound;
+char		tampon[STBIG];
+short		Retour;
+UTI_LECT	*periodes;
+ContMOT		*curcont;
+DSO_xGen	*pGen;
+curcont		=	(ContMOT *)l->Data[j];
+pGen		=	l->pGen;
+// Mettre le id_cont dans la requête:
+sprintf(tampon, RqSelPer, (long)(*curcont->ID_CONT), *curcont->ID_SRC);
+// Chargement des périodes du compte: accès par dt_fin_per
+// On met un "DESC" sur DT_FIN_PER pour accéder en 1er à la date
+// la + récente.
+Retour =
+UtiLectCreateListReq(
+pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+&periodes, pGen,
+tampon,
+"TREE_PERI", AVL, "ID_CONT", NULL
+);
+if (Retour != OK){
+// TODO: Traitement erreur
+return KO;
+}
+// Recherche de la période valide:
+newnd	=	AVLFindO(periodes->avl, "ID_CONT", curcont->ID_CONT, NULL);
+if (!newnd){
+// TODO: Traitement erreur
+UtiLectDelete(periodes);
+return KO;
+}
+// Transcoder la valeur type de taux:
+// On récupère la 1ere occurrence de Période (la + récente) et
+// on remplace la pseudo colonne TYPETAUX par la valeur
+// TYPE_TX correspondante:
+if (newnd->lsdata->first){
+perifound = (TciPer *)newnd->lsdata->first->data;
+}else{
+// TODO: Traitement erreur
+UtiLectDelete(periodes);
+return KO;
+}
+if ((curcont->TYPETAUX) && (perifound->TYPE_TX)){
+// substitution du type de taux qui est un entier (1=F,2=A,4=V,5=V...)
+*curcont->TYPETAUX = *perifound->TYPE_TX;
+// La substitution est faite
+}else{
+// TODO:
+UtiLectDelete(periodes);
+return KO;
+}
+// Substitution de la nature de taux au passage puisque c'est dans
+// la même table période et pour les mêmes critères que l'on accède
+// autant accéder une seule fois.
+// Remarque: dans le cas présent, on peut renseigner NATTAUX ICI,
+// parce que NATTAUX est renseigné avant TYPTAUX dans la requête
+// on a donc accès à NATTAUX et la règle de gestion est associée
+// à typtaux, la seconde colonne des 2 dans l'ordre du select.
+if ((curcont->NATTAUX) && (perifound->NAT_TX)){
+strcpy(curcont->NATTAUX, perifound->NAT_TX);
+}else{
+// TODO:
+UtiLectDelete(periodes);
+return KO;
+}
+// se séparer de la liste des périodes du compte (la libérer).
+Retour = UtiLectDelete(periodes);
+if (Retour != OK){
+// TODO: Traitement erreur
+return KO;
+}
+return OK;
+}
+//////////////////////////////////////////////////////////////////////////////////
+// Chaîne = 'SRC_A' et remplir la pseudo colonne.
+// Rechercher dans l'AVL REF_SRC, le id_src=3 et renvoyer
+//////////////////////////////////////////////////////////////////////////////////
+short RG_CHAINE(struct LECT *l, short evS, long j)
+{
+UTI_LECT	*refsrc;
+NODE		*newnd;
+ContMOT		*curcont;
+RefSrc		*srcfound;
+curcont		=	(ContMOT *)l->Data[j];
+refsrc = GetRWStruct(l->pGen, "TREE_REFSRC");
+if (!refsrc){
+// TODO: Traitement erreur
+return KO;
+}
+newnd	=	AVLFindO(refsrc->avl, "ID_SRC", curcont->ID_SRC, NULL);
+if (!newnd){
+// TODO: Traitement erreur
+return KO;
+}
+// Transcoder la valeur: on remplace la pseudo colonne CHAINE par la
+// valeur LIB_ID_SRC correspondante:
+if (newnd->lsdata->first){
+srcfound = (RefSrc *)newnd->lsdata->first->data;
+}else{
+// TODO: Traitement erreur
+return KO;
+}
+// Remarque: on ne libère pas la mémoire du champ parce que en 1ère
+// instance, les colonnes natives extraites de la base pointent
+// directement sur sqlda->V[i] qui est alloué et libéré par ORACLE
+// en interne. On remplace simplement la valeur du texte par celle
+// extraite de ref_src. Attention, il faut avoir alloué suffisamment
+// d'espace dans la constante de pseudo-colonne.
+if ((curcont->CHAINE) && (srcfound->CD_SRC)){
+strcpy(curcont->CHAINE, srcfound->CD_SRC);
+// La substitution est faite
+}else{
+// TODO:
+return KO;
+}
+return OK;
+}
+//////////////////////////////////////////////////////////////////////////////////
+// règle de transformation pour TYPCOMPTE.
+// Rechercher dans l'AVL COR_INST, le id_src=3 et renvoyer
+//////////////////////////////////////////////////////////////////////////////////
+short RG_TYPCOM(struct LECT *l, short evS, long j)
+{
+UTI_LECT	*refsrc;
+NODE		*newnd;
+CorInst		*instfound;
+ContMOT		*curcont;
+curcont		=	(ContMOT *)l->Data[j];
+refsrc = GetRWStruct(l->pGen, "TREE_REF_TYPCPT");
+if (!refsrc){
+// TODO: Traitement erreur
+return KO;
+}
+newnd	=	AVLFindO(
+refsrc->avl,
+"ID_SRC", curcont->ID_SRC,
+"ID_TYP_INS", curcont->ID_TYP_INS, NULL
+);
+if (!newnd){
+// TODO: Traitement erreur
+return KO;
+}
+if (newnd->lsdata->first){
+instfound	=	(CorInst *)newnd->lsdata->first->data;
+}else{
+// TODO: Traitement erreur
+return KO;
+}
+if ((curcont->TYPCOMPTE) && (instfound->CD_INS_FIN_ORIG)){
+strcpy(curcont->TYPCOMPTE, instfound->CD_INS_FIN_ORIG);
+// Substitution OK:
+}else{
+// TODO: Traitement erreur
+return KO;
+}
+return OK;
+}
+//////////////////////////////////////////////////////////////////////////////////
+// Chargement de tous les arbres/index mémoire utilisés tout au long du			//
+// programme.																	//
+//																				//
+// Certains arbres ne sont chargés que temporairement car on ne peut charger tout//
+// en mémoire. Par contre toutes les tables référentielles de petite taille sont//
+// chargées en entier avec la clé d'index adéquate.								//
+// Ainsi la plupart du temps le passage d'un terme fonctionnel en pseudo-colonne//
+// vers un terme technique (la valeur substituée dans la pseudo-colonne) se fait//
+// par accès aux tables externes chargées dans les index. Dans des cas plus		//
+// complexes il est possible que plusieurs références/tables externes rentrent	//
+// en ligne de compte dans la détermination de la valeur d'un terme fonctionnel	//
+// entrant en ligne de compte dans l'évaluation des méthodes de calcul des		//
+// composantes.																	//
+//////////////////////////////////////////////////////////////////////////////////
+short TreeInit(DSO_xGen *pGen)
+{
+short Retour;
+UTI_LECT	*ref_src, *NaturesEng, *typ_cpt, *segcli, *indcli;
+// 1: AVL des ref_admin.ref_src:
+// -----------------------------
+// chargement de l'arbre des sources ('SRC_A' ...) ref_admin.REF_SRC
+// indexé par id_src: le champ qui nous intéresse est "LIB_ID_SRC"
+// VC(30)
+Retour =
+UtiLectCreateListReq(
+pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+&ref_src, pGen,
+RqRefSrc,
+"TREE_REFSRC", AVL, "ID_SRC", NULL);
+if (Retour!=OK){
+DSO_Erreur(pGen, "Impossible d'ouvrir la requête:%s!\n", RqRefSrc);
+return(KO);
+}
+// 2: AVL des ref_admin.cor_inst:
+// -----------------------------
+// Type de compte: chargement de l'arbre des types compte
+// ref_admin.COR_INST indexé par id_src, id_typ_ins:
+// le champ qui nous intéresse est "CD_INS_FIN_ORIG" VC(10)
+// ID_TYP_INS= NUMBER(3) ID_SRC = NUMBER(2),
+Retour =
+UtiLectCreateListReq(
+pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+&typ_cpt, pGen,
+RqRefTyp,
+"TREE_REF_TYPCPT", AVL, "ID_SRC", "ID_TYP_INS", NULL);
+if (Retour!=OK){
+DSO_Erreur(pGen, "Impossible d'ouvrir la requête:%s!\n", RqRefTyp);
+return(KO);
+}
+// 3: AVL des ref_admin.cor_nat_eng:
+// -------------------------------------
+// Chargement des natures engagement ref_admin.COR_NAT_ENG
+Retour =
+UtiLectCreateListReq(
+pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+&NaturesEng, pGen,
+RqSelNat,
+"TREE_NATENG", AVL, "ID_SRC", "ID_NAT_ENG", NULL
+);
+if (Retour!=OK){
+DSO_Erreur(pGen, "Impossible d'ouvrir la requête:%s!\n", RqSelNat);
+return(KO);
+}
+// 4: AVL des ref_admin.ref_seg_cli:
+// -------------------------------------
+// Chargement des segments de clientèle avec recherche par CD_SEG_CLT
+Retour =
+UtiLectCreateListReq(
+pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+&segcli, pGen,
+RqSelSeg,
+"TREE_SEGCLI", AVL, "CD_SEG_CLT", NULL
+);
+if (Retour!=OK){
+DSO_Erreur(pGen, "Impossible d'ouvrir la requête:%s!\n", RqSelSeg);
+return(KO);
+}
+// 5: AVL des ref_admin.cor_ref_tx:
+// -------------------------------------
+// Chargement des index de clientèle avec recherche par
+// ID_REF_TX et ID_SRC.
+// Remarque: attention dans cette table la colonne ID_SRC n'a
+// pas le même domaine de valeurs que pour les autres tables:
+// en effet, SRC_A=8 et non 3, d'où le DECODE, qui devra être
+// complété pour les autres sources qui elles non plus n'auront
+// pas leur code habituel:
+Retour =
+UtiLectCreateListReq(
+pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+&indcli, pGen,
+RqSelIdx,
+"TREE_INDCLI", AVL, "ID_SRC", "ID_REF_TX", NULL
+);
+if (Retour!=OK){
+DSO_Erreur(pGen, "Impossible d'ouvrir la requête:%s!\n", RqSelIdx);
+return(KO);
+}
+return Retour;
+}
+//////////////////////////////////////////////////////////////////////////////////
+// Poser les règles de gestion une fois la requête générée et compilée.			//
+// On doit pour cela reparcourir la table T_FONCT, afin d'identifier les ID		//
+// des règles de gestion.														//
+// Pour l'instant la correspondance est en dur: "ChaineRg" -> ChaineRG()		//
+// Si une RG chaîne n'existe pas sous forme de fonction interne: erreur.		//
+// Dans le futur et lorsque l'on aura classifié les comportements de RG des		//
+// pseudo colonnes, on pourra générer dynamiquement les fonctions de RG.		//
+//																				//
+// POUR l'INSTANT INUTILISEE !!!!												//
+//																				//
+//////////////////////////////////////////////////////////////////////////////////
+short ApplyRGestion(DSO_xGen *pGen)
+{
+short		Retour;
+UTI_LECT	*pseudos;
+Fonct		*fonc;
+char		rg[200];
+// 0: récupération RG des pseudo-colonnes depuis le référentiel:
+Retour =
+UtiLectCreateListReq(
+pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+&pseudos,
+pGen,
+"select * from t_fonct where cd_vfonct is not null",
+"LSTPSEUDOS",
+LIST, NULL
+);
+// initialiser chaîne de taille max à blanc pour la constante
+// qui devra être assez dimensionnée pour contenir nos chaînes AS
+// Appeler la fonction FetchOrRead des LISTES afin de récupérer
+// chaque pseudo colonne:
+while (pseudos->FetchOrRead(pseudos) == OK){
+fonc	=	(Fonct *)pseudos->Data[pseudos->Curline];
+// Récupérer la longueur:
+// poser la règle de gestion correspondant au texte
+strcpy(rg, fonc->CD_RGFONCT);
+}
+return OK;
+}
+//////////////////////////////////////////////////////////////////////////////////
+// Construction de la requête à partir de:										//
+// 1: la partie fixe du SELECT (le début càd toutes les colonnes de la table	//
+//    centrale ou encore si l'on veut seulement les colonnes qui nous			//
+//    intéressent, mais dans ce cas, il est nécessaire que la traduction		//
+//    fonctionnelle technique donne le nom des colonnes de TCI_CONT qui sont	//
+//    indispensables dans le contexte.											//
+//																				//
+// 2: Partie secondaire du SELECT, c'est à dire les pseudo colonnes:			//
+//    VALUE(i) as PSEUDO-NAME(i), pour tout i appartenant à l'ensemble des		//
+//    variables fonctionnelles définies dans T_FONCT.							//
+//																				//
+// Partie FROM: pour l'instant on ne fait aucune jointure directe, on aura donc	//
+// - Soit TCI_H_CONT si le paramètre /date= est défini							//
+// - Soit TCI_CONT si le paramètre /date= est non défini.						//
+//																				//
+// 3: Clause WHERE/ soit elle doit nous être passée telle quelle, soit ce que	//
+//    l'on a retenu c'est que le SELECTEUR écrit une liste (table) d'ID_CONT.	//
+//    dans ce cas on n'a pas besoin de WHERE CLAUSE supplémentaire sauf pour	//
+//    le paramètre /date='dt' si on tape dans TCI_H_CONT.						//
+//////////////////////////////////////////////////////////////////////////////////
+char *BuildStatement(DSO_xGen *pGen)
+{
+char		*SelClause;
+short		Retour;
+UTI_LECT	*pseudos;
+Fonct		*fonc;
+char		*c, *p, stlng[20], cnst[300];
+int			lng;
+// 0: récupération de la Select CLAUSE des colonnes natives
+//    de la table centrale:
+SelClause =
+GenFromClause(
+pGen,
+"APP_SCHEMA",		// schéma applicatif (paramétrable)
+"TCI_CONT",			// ou H_CONT
+pGen->MainUname,
+pGen->MainPassw,
+pGen->MainInsta,
+"'RRRRMMDD'", "");
+// Maintenant que nous avons la partie SELECT de TCI_CONT
+// (enfin à terme 'Table centrale'), nous devons ajouter à la
+// liste les pseudo colonnes.
+// Sachant (mais je crois que ce n'est pas le cas), que si une pseudo
+// dépend d'une autre pseudo, il faut que la seconde soit après la 1ère
+// pour que la règle de gestion ait une donnée à exploiter.
+// 1: récupération pseudo-colonnes depuis le référentiel:
+Retour =
+UtiLectCreateListReq(
+pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+&pseudos,
+pGen,
+"select * from t_fonct where cd_vfonct is not null",
+"LSTPSEUDOS",
+LIST, NULL
+);
+// Parcours des pseudos
+if (Retour == KO){
+free(SelClause);
+SelClause = NULL;
+return SelClause;
+}
+// initialiser chaîne de taille max à blanc pour la constante
+// qui devra être assez dimensionnée pour contenir nos chaînes AS
+// Appeler la fonction FetchOrRead des LISTES afin de récupérer
+// chaque pseudo colonne:
+while (pseudos->FetchOrRead(pseudos) == OK){
+memset(cnst, '0', 299);
+cnst[299] = '\0';
+strcat(SelClause, ",");
+fonc	=	(Fonct *)pseudos->Data[pseudos->Curline];
+// Récupérer la longueur:
+c = strchr(fonc->CD_TYP, '(');
+if ((fonc->CD_TYP) &&(c)){
+// Extraire la taille:
+p			=	strchr(c+1, ')');
+strncpy(stlng, c+1, p-c);
+stlng[p-c-1]	=	'\0';
+lng			=	atoi(stlng);
+}else{
+UtiLectDelete(pseudos);
+free(SelClause);
+SelClause = NULL;
+return SelClause;
+}
+if (strstr(fonc->CD_TYP, "VARCHAR2")){
+cnst[0] = '\'';
+cnst[lng+1]	=	''';
+cnst[lng+2]	=	'\0';
+}else
+if (strstr(fonc->CD_TYP, "NUMBER")){
+cnst[lng]	=	'\0';
+}
+strcat(SelClause, cnst);
+strcat(SelClause, " as ");
+strcat(SelClause, fonc->CD_VFONCT);
+}
+UtiLectDelete(pseudos);
+return SelClause;
+}
+//////////////////////////////////////////////////////////////////////////////////
+// Initialisation du STATEMENT principal pour Identifiant: TCI_CONT				//
+//////////////////////////////////////////////////////////////////////////////////
+short InitSTMT(DSO_xGen *pGen, char *engine)
+{
+short Retour;
+UTI_LECT	*ltci_cont;
+Retour =
+UtiLectCreateFAuto(
+pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+&ltci_cont, pGen,  engine ,
+"TCI_CONT"
+);
+if (Retour!=OK){
+DSO_Erreur(pGen, "Impossible d'ouvrir la requête:%s!\n", engine);
+return(KO);
+}
+return OK;
+}
+//////////////////////////////////////////////////////////////////////////////////
+// Pose des règles de gestion des pseudo-colonnes:								//
+//																				//
+// ATTENTION: l'ordre des pseudo colonnes est attribué par le modèle de			//
+// paramétrage. Aussi dans chaque règle de gestion, lorsque l'on attribue des	//
+// valeurs, et contrairement à lorsque tout était en dur, il est nécessaire de	//
+// savoir en quelle position se situe la pseudo colonne dans le descripteur, car//
+// définir des noms de pointeurs dans la structure fonctionnelle risque de ne	//
+// pas MAPPER dans l'ordre les pseudos => TODO: la récupération de l'adresse des//
+// pseudo se fera par l'appel à une fonction GetPseudo(nom_pseudo) retournant	//
+// un pointeur sur la donnée à remplacer.										//
+//////////////////////////////////////////////////////////////////////////////////
+short RGPseudoCols(DSO_xGen	*pGen)
+{
+short		Retour;
+UTI_LECT	*ltci_cont;
+ltci_cont		=	GetRWStruct(pGen, "TCI_CONT");
+// Poser la règle de transformation pour CHAINE:
+Retour =  SetRGestion(ltci_cont, "CHAINE",	 RG_CHAINE);
+if (Retour != OK){
+return Retour;
+}
+// Poser la règle de transfo pour TYPCOMPTE
+Retour =  SetRGestion(ltci_cont, "TYPCOM",RG_TYPCOM);
+if (Retour != OK){
+return Retour;
+}
+// Poser la règle de transfo pour TYPETAUX et aussi
+// pour TYPETAUX et NATTAUX, puisque les critères sont les mêmes.
+Retour =  SetRGestion(ltci_cont, "NATTAU", RG_NATTAU);
+if (Retour != OK){
+return Retour;
+}
+// Poser la règle de transfo pour NATURE ENG
+Retour =  SetRGestion(ltci_cont, "NATENG", RG_NATENG);
+if (Retour != OK){
+return Retour;
+}
+// Poser la règle de transfo pour Date de maturité
+Retour =  SetRGestion(ltci_cont, "DAT1AM", RG_DAT1AM);
+if (Retour != OK){
+return Retour;
+}
+// Poser la règle de transfo pour Segment de clientèle
+Retour =  SetRGestion(ltci_cont, "SEGMTC", RG_SEGMTC);
+if (Retour != OK){
+return Retour;
+}
+// Poser la règle de transfo pour Index de clientèle
+// remarque: cette règle se comporte comme pour NATTAUX
+// il faudra mutualiser en ne créant qu'une règle RG
+// pointant sur la dernière des pseudo-colonnes INDEX_CLI
+Retour =  SetRGestion(ltci_cont, "INDEXC", RG_INDEXC);
+if (Retour != OK){
+return Retour;
+}
+// Poser la règle qui va évaluer DATMAT. Celle-ci ne fait que
+// récupérer la colonne DT_ECH
+Retour =  SetRGestion(ltci_cont, "DATMAT", RG_DATMAT);
+if (Retour != OK){
+return Retour;
+}
+// Poser la règle qui va évaluer la DUREE en fonction
+// de DTMATURI (dt_ech), la date de consolidation issue
+// de evt_div
+Retour =  SetRGestion(ltci_cont, "MDUREE", RG_MDUREE);
+if (Retour != OK){
+return Retour;
+}
+return Retour;
+}
+//////////////////////////////////////////////////////////////////////////////////
+// Lecture de la base des paramètres.											//
+//////////////////////////////////////////////////////////////////////////////////
+short ReadParams(DSO_xGen *pGen, TCI *ptci)
+{
+UTI_LECT	*lcompos, *lrgctci, *lrpop, *lcond, *ltransco;
+Composante	*ci, *cj;
+RgCalTCI	*rgci;
+Ppop		*popi, *pk;
+PCond		*condi;
+char		rqi[STBIG];
+char		rgi[400];
+short Retour, R2, R3, R4;
+// Création de l'interface de lecture des COMPOSANTES:
+Retour =
+UtiLectCreateFAuto(
+pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+&lcompos, pGen,
+SelCompos,
+"COMPOSANTES"
+);
+if (Retour!=OK){
+DSO_Erreur(pGen, "Impossible d'ouvrir la requête:%s!\n", SelCompos);
+return(KO);
+}
+while (lcompos->FetchOrRead(lcompos) == OK){
+// Lire chaque composante:
+ci	=	(Composante *)lcompos->Data[lcompos->Curline];
+// Lire les associations composante/population
+sprintf(rqi, SelRgCalT, *ci->ID_COMPO);
+R2 =
+UtiLectCreateFAuto(
+pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+&lrgctci, pGen,
+rqi,
+"RGCAL"
+);
+//////////////////////////////////////////////////////////////
+// Renseigner la composante ci dans le tableau des composantes
+// de l'objet TCI.
+//strcpy(ci->nmcompo, ci->LB_COMPO);
+memcpy(&ptci->tbcompo[ptci->ncompo], ci, sizeof(TComposante));
+// Composante courante.
+cj = &ptci->tbcompo[ptci->ncompo];
+strcpy(cj->nmcompo, ci->LB_COMPO);
+ptci->ncompo++;
+cj->nbpop = 0;
+//////////////////////////////////////////////////////////////
+if (R2!=OK){
+DSO_Erreur(pGen, "Impossible d'ouvrir la requête:%s!\n", rqi);
+return(KO);
+}
+// Association ID_POP, ID_COMPO
+while (lrgctci->FetchOrRead(lrgctci) == OK){
+// Récupérer l'association courante compo/pop
+rgci	=	(RgCalTCI *)lrgctci->Data[lrgctci->Curline];
+// Lecture des populations pour la composante
+sprintf(rqi, SelPopula, *rgci->ID_POP);
+// Ouverture du curseur:
+R3 =
+UtiLectCreateFAuto(
+pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+&lrpop, pGen,
+rqi,
+"POPULATION"
+);	
+if (R3!=OK){
+DSO_Erreur(pGen, "Impossible d'ouvrir la requête:%s!\n", rqi);
+return(KO);
+}
+if (lrpop->FetchOrRead(lrpop) == OK){
+// population
+popi	=	(Ppop *)lrpop->Data[lrpop->Curline];			
+}else{
+DSO_Erreur(pGen, "La population id_pop=%ld n'existe pas!\n", rgci->ID_POP);
+return(KO);
+}
+//////////////////////////////////////////////////////////
+pk	=	&cj->tbpop[cj->nbpop];
+memcpy(pk, popi, sizeof(TPpop));
+strcpy(cj->tbpop[cj->nbpop].nmpop, popi->LB_POP);
+//////////////////////////////////////////////////////////
+// Récupérer les conditions. Remarquons que dans PPOP, l'id_cond
+// est toujours celui de la condition mère. On récupère donc
+// toutes les conditions avec ID_COND = id_cond_mere ou id_cond
+// de la table condition, ordonnée par id_cond.
+if (popi->ID_COND){
+sprintf(rqi, SelCond2, *popi->ID_COND);
+}else{
+// Normalement on devrait plutôt sortir en erreur car
+// si l'on a une entrée de id-pop dans la table POP,
+// on doit avoir un ID_COND mère pour retrouver le début
+// de la chaîne de conditions.
+UtiLectDelete(lrpop);
+continue;
+}
+R4 =
+UtiLectCreateFAuto(
+pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+&lcond, pGen,
+rqi,
+"CONDITIONS"
+);
+// Début de condition:
+//sprintf(rgi, "%s", "(");
+strcpy(rgi,"");
+// Lecture des conditions de la POPULATION:
+// ---------------------------------------
+while (lcond->FetchOrRead(lcond) == OK){
+condi	=	(PCond *)lcond->Data[lcond->Curline];
+// Traitement de la condition: en théorie la condition mère
+// doit apparaitre en 1er
+// - si on n'a pas de id_cond_mere: condition mère
+// - si on a une condition de transco: récupérer la condition
+//   ayant pour condition mère le id_cond et "zapper" la
+//   condition courante.
+// Ensuite il faut composer la chaîne de condition complexe
+// en ajoutant le triplet
+// (:ID#lb_fonct1 OPCOMPAR VALOPR|:ID#lb_fonct2) + OPLOG)
+if (condi->ID_COND_TRANSCO){
+// Remplacer la condition de transco par la transcodée
+// Attention: dans l'ancienne manière de faire de
+// l'ancien développeur, la condition transcodée avait pour mère
+// la condition mère identique aux autres. Maintenant
+// la condition mère de la transcod est l'ID_COND
+// de la condition à transcoder. Du coup, cela nous
+// oblige à sélectionner spécifiquement la condition
+// transcodée. C'est pour cela que dans notre exemple
+// "à l'ancienne mode", nous avons 2 fois la condition
+// transcodée dans le test.
+sprintf(rqi, SelCond4, *condi->ID_COND_TRANSCO);
+R4 =
+UtiLectCreateFAuto(
+pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+&ltransco, pGen,
+rqi,
+"TRANSCO"
+);
+if (ltransco->FetchOrRead(ltransco) == OK){
+// population
+condi	=	(PCond *)ltransco->Data[ltransco->Curline];
+}else{
+DSO_Erreur(pGen, "La condition id_cond=%ld n'existe pas!\n", *condi->ID_COND_TRANSCO);
+return(KO);
+}					
+}
+// Enrichir la chaîne de conditions:
+// --------------------------------
+// d'abord l'accès au descripteur:
+strcat(rgi, "(TCI_CONT#");
+// Suivi de son ID de pseudo colonne
+strcat(rgi, condi->CD_VFONCT);
+// De l'operateur de test =, !=, IN...
+strcat(rgi, ") ");
+strcat(rgi, condi->OP_COMPAR);
+strcat(rgi, " ");
+// Renseigner le TRIPLET courant dans la population:
+// au niveau de la variable TCI
+strcpy(pk->trpl[pk->ntri].loperande, condi->CD_VFONCT);
+strcpy(pk->trpl[pk->ntri].Operator, condi->OP_COMPAR);
+// Test de la situation selon que l'on a
+// 2 operandes pseudo colonnes ou, opérande op constante
+if (condi->CD_VFONCT2){
+// Cas à 2 opérandes pseudo colonnes
+strcat(rgi, "'TCI_CONT#");
+strcat(rgi, condi->CD_VFONCT2);
+strcat(rgi, "'");
+strcpy(pk->trpl[pk->ntri].roperande, condi->CD_VFONCT2);
+}else{
+// Cas avec une constante à droite de l'opérateur:
+strcat(rgi, "'");
+strcat(rgi, condi->VAL_OPR);
+strcpy(pk->trpl[pk->ntri].value, condi->VAL_OPR);
+strcat(rgi, "'");
+}
+// Condition Logique de liaison des triplets (toujours AND ici)
+if (condi->OP_LOG){
+strcat(rgi, " ");
+strcat(rgi, condi->OP_LOG);
+strcat(rgi, " ");
+}
+// Compteur de test triplets au sein de la population.
+pk->ntri++;
+} // Condition triplet suivant:
+// Fin de la chaîne de TEST:
+//strcat(rgi, ")");
+// Attention: si on remplit la chaîne 'rgi' et non directement
+// popi->rgpop, c'est que ce champ est un pseudo champ vis à
+// vis de la requête. Si on fait pointer popi sur ->Data[]
+// on n'a pas le droit de toucher à ces champs. Par contre après
+// le memcpy OUI.
+strcpy(cj->tbpop[cj->nbpop].rgpop, rgi);
+cj->nbpop++;
+////////////////////////::
+UtiLectDelete(lcond);
+UtiLectDelete(lrpop);
+} // Population suivante
+UtiLectDelete(lrgctci);
+} // Pour chaque composante:
+UtiLectDelete(lcompos);
+return Retour;
+}
+//////////////////////////////////////////////////////////////////////////////////
+// nouvelle version où l'on génère la requête à l'entrée.						//
+//////////////////////////////////////////////////////////////////////////////////
+short DemoMoteur2(DSO_xGen *pGen)
+{
+UTI_LECT	*ltci_cont;
+char		pop1[400], engine[STBIG];
+long		count = 0;
+ContMOT		*curcont;
+char		*p1, *p2, *c;
+TCI			*ptci;
+short		i, j, Retour;
+Ppop		*popi;
+Composante	*comi;
+char		RGId[100];
+p1	=	GetParm(pGen, "date");
+p2	=	GetParm(pGen, "source");
+// 0: Générer la requête à partir du paramétrage ainsi que des
+//    paramètres passés en entrée de programme (date, SRC_A...)
+//    --------------------------------------------------------
+c = BuildStatement(pGen);
+if (!c){
+DSO_Erreur(pGen,
+"Erreur de construction de la requête dynamique centrale !\n");
+return(KO);
+}
+sprintf(engine, "%s FROM %s", c, "TCI_CONT");
+// 1: Créer tous les arbres ou index de recherche:
+//    -------------------------------------------
+if (TreeInit(pGen)!= OK){
+DSO_Erreur(pGen,
+"Erreur d'initialisation des index mémoire !\n");
+return(KO);
+}
+// 2: Requête SELECT principale tci_cont avec les pseudo colonnes
+//    -----------------------------------------------------------
+if (InitSTMT(pGen, engine) != OK){
+DSO_Erreur(pGen,
+"Erreur d'initialisation de la requête centrale !\n");
+return KO;
+}
+// 3: Poser les règles de remplissage des pseudo colonnes:
+//    ----------------------------------------------------
+if (RGPseudoCols(pGen) != OK){
+DSO_Erreur(pGen,
+"Erreur d'initialisation des règles des PSEUDOS !\n");
+return KO;
+}
+ltci_cont		=	GetRWStruct(pGen, "TCI_CONT");
+strcpy(pop1,"(TCI_CONT#id_cont)='SRC_A' AND (TCI_CONT#TypCpt) in(151,152)");
+Retour = RGFilterLINE(RGId, pop1, CallBackX, 1, ltci_cont);
+// 4: Lecture des diverses chaînes logiques avec les opérateurs AND...
+//    ----------------------------------------------------------------
+// cette lecture se fait en base en système "cible", avec la pondération
+// adéquate pour chaque population des composantes.
+ptci	=	(TCI *)calloc(1, sizeof(TCI));
+if (ReadParams(pGen, ptci) != OK){
+DSO_Erreur(pGen,
+"Erreur de chargement des données de la base des paramètres !\n");
+return KO;
+}
+// 5: Pose des règles de gestion pour chacune des lignes/composantes:
+//    ---------------------------------------------------------------
+ltci_cont		=	GetRWStruct(pGen, "TCI_CONT");
+// Pour cela il suffit de parcourir les COMPOSANTES, puis les POPULATIONS
+// Sachant que l'on va trouver une règle de gestion TEXTE dans l'objet
+// de type Ppop.
+for (i = 0; i < ptci->ncompo; i++){
+// Composante courante
+comi = (Composante *)(&ptci->tbcompo[i]);
+// population courante
+for (j = 0; j < comi->nbpop; j++){
+popi = (Ppop *)(&comi->tbpop[i]);
+// Récupération des chaînes de RG dans les populations:
+// ---------------------------------------------------
+strcpy(pop1, popi->rgpop);
+// Poser la règle de gestion de la population sur la TCI_CONT
+sprintf(RGId, "RG_%s%ld", comi->nmcompo, j);
+Retour = RGFilterLINE(RGId, popi->rgpop, CallBackX, 1, ltci_cont);
+}
+}
+// EXEMPLE:
+// Chaîne représentant la 1ère ligne de la 1ère composante:
+strcpy(pop1,"((TCI_CONT#chaine='SRC_A') AND (TCI_CONT#TypCpt=151) AND (TCI_CONT#typTaux='Fixe'))");
+// Une fois posées ces RGs seront appelées automatiquement lorsque la
+// condition est vraie.
+// 6: boucle principale effectuant tout le travail.
+while (ltci_cont->FetchOrRead(ltci_cont) == OK){
+// Pour examen après lecture:
+curcont		=	(ContMOT *)ltci_cont->Data[ltci_cont->Curline];
+count++;
+}
+return OK;
+}
+//////////////////////////////////////////////////////////////////////////////////
+// Parcours du CURSEUR des tci_cont et transformation des données fonctionnelles	//
+// du MOTEUR de TCI en données techniques.										//
+// Grâce à cette méthode, les données fonctionnelles deviennent des données		//
+// physiques du CURSEUR avec les valeurs adéquates renseignées.					//
+// Les conditions de chaque onglet ou composante (lignes EXCEL) peuvent alors	//
+// être analysées avec la syntaxe d'origine.									//
+//////////////////////////////////////////////////////////////////////////////////
+short DemoMoteur(DSO_xGen *pGen)
+{
+short		Retour;
+UTI_LECT	*ltci_cont;
+char		pop1[400];
+long		count = 0;
+ContMOT		*curcont;
+/*
+UTI_LECT	*rfonct, *wfonct
+Retour =
+UtiLectCreateFAuto(
+"DB_PARAM_READ", "DB_PASSWORD", "DB_INSTANCE",
+&rfonct, pGen,  "SELECT * from p_fonct" ,
+"RP_FONCT"
+);
+Retour =
+UtiWriteCreateFAuto(
+"DB_PARAM_WRITE", "DB_PASSWORD", "DB_INSTANCE",
+&wfonct, pGen,
+"INSERT INTO p_fonct(ID_FONCT,LB_FONCT) VALUES(:RP_FONCT#ID_FONCT, :RP_FONCT#LB_FONCT)",
+"WP_FONCT");
+while ((Retour = rfonct->FetchOrRead(rfonct))==OK){
+Retour = wfonct->UpdatOrWrit(wfonct, -1, rfonct->status);
+if (Retour !=OK) break;
+}
+if (Retour != OK) return KO;
+Retour =
+UtiLectCreateFAuto(
+"DB_PARAM_READ", "DB_PASSWORD", "DB_INSTANCE",
+&rfonct, pGen,  "SELECT * from p_cond" ,
+"RP_COND"
+);
+Retour =
+UtiWriteCreateFAuto(
+"DB_PARAM_WRITE", "DB_PASSWORD", "DB_INSTANCE",
+&wfonct, pGen,
+"INSERT INTO p_cond(ID_COND, ID_COND_TRANSCO, ID_COND_MERE, ID_FONCT, OP_COMPAR, ID_FONCT_OP2, TYP_OP_2, VAL_OPR, OP_LOG)\
+VALUES(:RP_COND#ID_COND, :RP_COND#ID_COND_TRANSCO, :RP_COND#ID_COND_MERE, :RP_COND#ID_FONCT, :RP_COND#OP_COMPAR, :RP_COND#ID_FONCT_OP2, :RP_COND#TYP_OP_2, :RP_COND#VAL_OPR, :RP_COND#OP_LOG)",
+"WP_COND");
+while ((Retour = rfonct->FetchOrRead(rfonct))==OK){
+Retour = wfonct->UpdatOrWrit(wfonct, -1, rfonct->status);
+if (Retour !=OK) break;
+}
+if (Retour != OK) return KO;
+*/
+// 0: Générer la requête à partir du paramétrage ainsi que des
+//    paramètres passés en entrée de programme (date, SRC_A...)
+//    --------------------------------------------------------
+if (BuildStatement(pGen) != OK){
+DSO_Erreur(pGen,
+"Erreur de construction de la requête dynamique centrale !\n");
+return(KO);
+}
+// 1: Créer tous les arbres ou index de recherche:
+//    -------------------------------------------
+if (TreeInit(pGen)!= OK){
+DSO_Erreur(pGen,
+"Erreur d'initialisation des données mémoire !\n");
+return(KO);
+}
+// 2: Requête SELECT principale tci_cont avec les pseudo colonnes
+//    -----------------------------------------------------------
+Retour =
+UtiLectCreateFAuto(
+pGen->MainUname, pGen->MainPassw, pGen->MainInsta,
+&ltci_cont, pGen,  moteur ,
+"TCI_CONT"
+);
+if (Retour!=OK){
+DSO_Erreur(pGen, "Impossible d'ouvrir la requête:%s!\n", moteur);
+return(KO);
+}
+// 3: Pose des règles de transformation pour les pseudo-colonnes
+//    ----------------------------------------------------------
+Retour =  SetRGestion(ltci_cont, "CHAINE",	 RG_CHAINE);
+// Poser la règle de transfo pour TYPCOMPTE
+Retour =  SetRGestion(ltci_cont, "TYPCOM",RG_TYPCOM);
+// Poser la règle de transfo pour TYPETAUX et aussi
+// pour TYPETAUX et NATTAUX, puisque les critères sont les mêmes.
+Retour =  SetRGestion(ltci_cont, "NATTAU", RG_NATTAU);
+// Poser la règle de transfo pour NATURE ENG
+Retour =  SetRGestion(ltci_cont, "NATENG", RG_NATENG);
+// Poser la règle de transfo pour Date de maturité
+Retour =  SetRGestion(ltci_cont, "DAT1AM", RG_DAT1AM);
+// Poser la règle de transfo pour Segment de clientèle
+Retour =  SetRGestion(ltci_cont, "SEGMTC", RG_SEGMTC);
+// Poser la règle de transfo pour Index de clientèle
+// remarque: cette règle se comporte comme pour NATTAUX
+// il faudra mutualiser en ne créant qu'une règle RG
+// pointant sur la dernière des pseudo-colonnes INDEX_CLI
+Retour =  SetRGestion(ltci_cont, "INDEXC", RG_INDEXC);
+// Poser la règle qui va évaluer la DUREE en fonction
+// de DTMATURI (dt_ech), la date de consolidation issue
+// de evt_div
+Retour =  SetRGestion(ltci_cont, "MDUREE", RG_MDUREE);
+// 4: Lecture des diverses chaînes logiques avec les opérateurs AND...
+//    ----------------------------------------------------------------
+// cette lecture se fait en base en système "cible", avec la pondération
+// adéquate pour chaque population des composantes.
+// 5: Pose des règles de gestion pour chacune des lignes/composantes:
+//    ---------------------------------------------------------------
+// EXEMPLE:
+// Chaîne représentant la 1ère ligne de la 1ère composante:
+strcpy(pop1,"((TCI_CONT#chaine='SRC_A') AND (TCI_CONT#TypCpt=151) AND (TCI_CONT#typTaux='Fixe'))");
+// Une fois posée ces RGs seront appelées automatiquement lorsque la
+// condition est vraie.
+// 6: boucle principale effectuant tout le travail.
+while (ltci_cont->FetchOrRead(ltci_cont) == OK){
+// Pour examen après lecture:
+curcont		=	(ContMOT *)ltci_cont->Data[ltci_cont->Curline];
+count++;
+}
+return OK;
+}
+//////////////////////////////////////////////////////////////////////////////////
+// PROGRAMME PRINCIPAL:															//
+// Selon le nom du module que l'on passe sur la ligne de commande /module=		//
+// on appellera le module COMPTE, PEA, CLIENT, ACHAT ou VENTES...				//
+//////////////////////////////////////////////////////////////////////////////////
+int main(int argc, char *argv[])
+{
+DSO_xGen	Gen, *pGen	=	&Gen;
+int			Retour = OK;
+char		action[100];
+/* Initialisation de l'application:				*/
+if ((Retour = DSO_InitApp(
+pGen,
+"/user/passwd/base/module/app/date/source/heure/delai/oramod/trace",
+argc, argv)) != OK){
+DSO_FinApp(pGen);
+exit(KO);
+}
+/* Récupération de l'argument ligne de commande:	*/
+strcpy(action, pGen->NomModule);
+if (!stricmp(action, "DEMO1")){
+Retour = OK;
+}else
+if (!stricmp(action, "DEMOGAP")){
+// test 1: lecture de fichier, filtre contrats et écriture contrats dans une table:
+// Exemple d'exécution directe de requête TRUNCATE
+Retour = DemoMoteur2(pGen);
+//		Retour = Demo4(pGen);
+//Retour = Demo7(pGen);
+//Retour = Demo6(pGen);
+//		Retour = Demo1(pGen);
+// Test2: test appareillage fichier et SELECT
+// une réponse est donnée à chaque évènement.
+//		Retour = Demo2(pGen);
+// Exemple d'exécution directe de requête TRUNCATE
+//Retour = Demo4(pGen);
+// 3ième test
+//		Retour = Demo3(pGen);
+//Retour = Demo6(pGen);
+//Retour = Demo5(pGen);
+}
+/* Fermeture de l'application:						*/
+DSO_FinApp(pGen);
+exit(pGen->codret);
+return 0;
+}

@@ -18,7 +18,7 @@
 ## 3. État du code (`~/Documents/Projet_DSO_Prod`)
 - `core_lib/` : archive brute copiée depuis `xscope-MX45GM:/home/maint/core_lib` (encodage ISO-8859-1, intacte).
 - `src/` : sources de production UTF-8 (`noyau_comm.c/.h`, `noyau_orac.pc/.h`, `noyau_proc.pc/.h`, `noyau_util.c/.h`).
-- `exemples_metier/` : `noytst.pc`, `NoyTst.h`, `moteur.h`, `DefGCE.h`, `DefSPIFI.h`.
+- `exemples_metier/` : `noytst.pc`, `NoyTst.h`, `moteur.h`, `DefGest.h`, `DefSAMPLE.h`.
 - `tests/test_dso.c` : benchmark validé (`[CODE RETOUR] 0`, lecture de **50 000 lignes** en **0,018 s**, ~2,8 millions lignes/s).
 - Historique Git (`master`) :
   - `bf440a1` : Palier 1 (`libnoyau.so` compilée et liée sans symbole manquant).
@@ -30,3 +30,14 @@
 2. **Banc d'essai ETL complet** : inspecter `exemples_metier/noytst.pc` et `moteur.h` pour créer un jeu de données fictives avec **règles de gestion**, **ruptures**, **tables de référentiel en arbres AVL** et **écritures par blocs**.
 3. **Branche `v18-contextes-partages`** : créer une branche Git dédiée (sans casser `master`) pour intégrer et valider la mutualisation de contexte Oracle (`DeleteContext` / `LstLect`).
 4. **Étapes ultérieures** : bibliothèques **OCI / C++** et **moteur d'opérateurs mathématiques C++**.
+
+## 5. Mise à jour du 2026-12-09 (Palier 4 validé + Palier 5 en cours)
+- **Palier 4 commité (`2cdb158` sur `master`)** :
+  - Nettoyage Open Source de `src/` (`bergere14`, `AGAP_BCK_PP`, chemins `VC98` / `SFRI1_GAP` supprimés).
+  - Fix 64 bits `sprintf` chevauchants dans `src/noyau_util.c` (6 occurrences) et `UtiLectSortFic` (`fopen` `"wb"` + suppression double `fclose`).
+  - **SQL*Loader intégré (`tests/test_loader.c`)** : validé (`Code retour : 0`, 19 500 lignes filtrées `WHEN ((#8) = 'OPEN')` et insérées en `0,1079 s`).
+  - **Tri/Indexation AVL sur fichier (`tests/test_sort_index.c`)** : validé (`Code retour : 0`, 20 000 lignes triées multi-critères en `0,6320 s`).
+- **Palier 5 en cours (`tests/test_composite_etl.c`)** :
+  - Tables `REF_PRODUCTS` (8 produits) et `SALES_CONSOLIDATED` (14 000 clés pré-chargées pour `UPDATE`) créées dans `dso_test`.
+  - Fichier `data/sales_movements.dat` généré (**80 020 mouvements** : 28 000 clés valides + anomalies métier pour split vers `data/sales_rejects.dat`).
+  - **Prochaine commande au retour** : `cat COMP_ETL.err` pour finaliser l'exécution de `test_composite_etl`.

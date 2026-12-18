@@ -9,3 +9,7 @@ DATA/
 data/TMP*
 data/orders_sorted.dat
 data/sales_*.dat
+
+build_log.txt
+DATA
+data/ORDERS_BATCH.DAT
