@@ -7024,18 +7024,13 @@ FNODE *ReadNODE(long offset, FILE *ftmp, NODE *porteur, AVLT *avl, void*** psd)
 	if (offset != NULLF){
 		/* Rechercher d'abord si le FNODE est répertorié dans le mini AVL	*/
 		/* par la clé (long key).											*/
-		pp		=	(long **)calloc(1, sizeof(long *));
-		pl		=	(long *) calloc(1, sizeof(long));
-		pp[0]	=	pl;
-		*pl		=	offset;
+		long key_val = offset; long *key_ptr = &key_val; long **key_pp = &key_ptr;
 		/* Recerche du FNODE (par son offset) dans l'arbre AVL secondaire	*/
-		minic	=	AVLFind(avl, pp);
+		minic	=	AVLFind(avl, key_pp);
 		if (minic){
 			/* l'offset est déjà présent dans le mini AVL=> pas de lecture:	*/
 			retour	=	(FNODE *)minic->lsdata->first->data;
 			/* Libérer la structure de compraison temporaire:				*/
-			free(pl);
-			free(pp);
 			/* Récupérer un pointeur sur la pseudo structure correspondante	*/
 			/* La pseudo structure est stockée en seconde position de la	*/
 			/* liste 'minic->lsdata'.										*/
@@ -7053,6 +7048,7 @@ FNODE *ReadNODE(long offset, FILE *ftmp, NODE *porteur, AVLT *avl, void*** psd)
 			/* Allocation du NODE destiné à porter le FNODE dans sa liste	*/
 			/* d'attributs indexé par un long** d'un long, stocké dans le	*/
 			/* champ 'key' du NODE 'minic'									*/
+			pp = (long **)calloc(1, sizeof(long *)); pl = (long *)calloc(1, sizeof(long)); pp[0] = pl; *pl = offset;
 			minic			=	(NODE *) calloc(1, sizeof(NODE));
 			/* ne pas oublier la clé:										*/
 			minic->key		=	pp;
@@ -7164,17 +7160,14 @@ short MajFNODES(int nb, AVLT *avl, FILE *ftmp, ...)
 
 	/* Initialisation de la clé de recherche: on le fait une seule fois		*/
 	/* car elle peut servir à toutes les recherches de la présente fonction	*/
-	pp		=	(long **)calloc(1, sizeof(long *));
-	pl		=	(long *) calloc(1, sizeof(long));
-	pp[0]	=	pl;
-	
+	long key_val = 0; long *key_ptr = &key_val; pp = &key_ptr; pl = &key_val;
 	va_start (Marker, ftmp);
 	for (i = 0; i < nb; i++){
 		majni	=	va_arg(Marker, FNODE *);
 		if (majni){
 			if (avl){
 				*pl		=	majni->fpos;
-				minic	=	AVLFind(avl, pp);
+		minic	=	AVLFind(avl, pp);
 				if (minic){
 
 					/* Le FNODE est répertorié dans l'AVL secondaire:			*/
@@ -7199,8 +7192,6 @@ short MajFNODES(int nb, AVLT *avl, FILE *ftmp, ...)
 	}
 	va_end   (Marker);
 	/* libération des pointeurs de clés:									*/
-	free(pl);
-	free(pp);
 	return OK;
 }
 /****************************************************************************/
